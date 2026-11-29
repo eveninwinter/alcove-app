@@ -569,13 +569,18 @@ final class ChatStore: ObservableObject {
         do {
             temporarilyHiddenTextTs.removeAll()
             temporarilyHiddenPhotoTs.removeAll()
+            AppDiag.mark("history:request")   // 1130 #6488 看门的步骤
             let recs = try await AlcoveAPI.history(limit: 300)
+            AppDiag.mark("history:received \(recs.count)")
             messages = keepingFailed(recs)
             lastTs = recs.last?.ts
             isViewingHistory = false
             loading = false
             connectionError = false
+            AppDiag.mark("history:applied（开始画消息）")
+            DispatchQueue.main.async { AppDiag.mark("history:rendered（消息画完了）") }
         } catch {
+            AppDiag.mark("history:error \(error.localizedDescription)")
             loading = false
             connectionError = true
         }

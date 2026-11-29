@@ -1,5 +1,7 @@
 import Foundation
 import WebKit
+import MetricKit   // 1130 #6488 AppDiag 用
+import ImageIO
 
 // Alcove 后端网络层。所有请求走 https://alcove.ob-memory.uk，
 // 鉴权由服务端代理层注入，客户端无需登录态。
@@ -732,5 +734,125 @@ enum AlcoveAPI {
         let (responseData, _) = try await session.upload(for: req, from: data)
         let obj = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
         return obj?["record"] as? [String: Any]
+    }
+}
+
+// MARK: - 1130 #6488 App 自报卡在哪
+// 390 起她那边一打开就停在「回家中…」，没崩溃记录、没日志，我这边看不见。两样：
+// ① 看门：后台每秒敲一下主线程，3 秒没回话就把「卡在哪一步、卡了多久」发到服务器（主线程卡死了后台照样发得出去）；
+//    步骤由 AppDiag.mark 记（开 App、要聊天记录、记录到了、换上记录、画完）。
+// ② 苹果的卡顿 / 崩溃报告（MetricKit）：系统下次打开 App 时交过来，里面有卡住那一刻主线程在跑的函数，收到就传上去。
+// 只发步骤名、时长、版本号、主题名、壁纸文件大小和尺寸，不带聊天内容。服务器存在 alcove-backend/app_diag.jsonl。
+final class AppDiag: NSObject, MXMetricManagerSubscriber {
+    static let shared = AppDiag()
+    private let q = DispatchQueue(label: "alcove.diag")
+    private var stage = "launch"
+    private var stageAt = Date()
+    private let launchedAt = Date()
+    private var pingOut: Date?
+    private var reportedThisHang = false
+    private var reports = 0
+    private var timer: DispatchSourceTimer?
+
+    static func start() {
+        shared.startWatchdog()
+        MXMetricManager.shared.add(shared)
+        shared.uploadPast()
+    }
+
+    static func mark(_ s: String) {
+        shared.q.async { shared.stage = s; shared.stageAt = Date() }
+    }
+
+    private func startWatchdog() {
+        let t = DispatchSource.makeTimerSource(queue: q)
+        t.schedule(deadline: .now() + 1, repeating: 1)
+        t.setEventHandler { [weak self] in self?.tick() }
+        t.resume()
+        timer = t
+    }
+
+    private func tick() {
+        let now = Date()
+        if let out = pingOut {
+            let stuck = now.timeIntervalSince(out)
+            if stuck > 90 { pingOut = nil; reportedThisHang = false; return }   // 多半是退到后台被挂起又回来，不算卡
+            if stuck >= 3, !reportedThisHang, reports < 6 {
+                reportedThisHang = true
+                reports += 1
+                send(["kind": "hang", "stage": stage, "stage_age": round1(now.timeIntervalSince(stageAt)),
+                      "stuck_for": round1(stuck), "since_launch": round1(now.timeIntervalSince(launchedAt))])
+            }
+            return
+        }
+        pingOut = now
+        DispatchQueue.main.async { [weak self] in
+            self?.q.async {
+                guard let self, let out = self.pingOut else { return }
+                if self.reportedThisHang {
+                    self.send(["kind": "hang_end", "stage": self.stage, "stuck_for": self.round1(Date().timeIntervalSince(out))])
+                }
+                self.pingOut = nil
+                self.reportedThisHang = false
+            }
+        }
+    }
+
+    private func round1(_ v: TimeInterval) -> Double { (v * 10).rounded() / 10 }
+
+    // MARK: MetricKit
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for p in payloads { sendPayload(p) }
+    }
+
+    private func uploadPast() {
+        let key = "appDiagPastSentUntil"
+        let sentUntil = UserDefaults.standard.double(forKey: key)
+        var newest = sentUntil
+        for p in MXMetricManager.shared.pastDiagnosticPayloads where p.timeStampEnd.timeIntervalSince1970 > sentUntil {
+            sendPayload(p)
+            newest = max(newest, p.timeStampEnd.timeIntervalSince1970)
+        }
+        if newest > sentUntil { UserDefaults.standard.set(newest, forKey: key) }
+    }
+
+    private func sendPayload(_ p: MXDiagnosticPayload) {
+        let obj = (try? JSONSerialization.jsonObject(with: p.jsonRepresentation())) ?? [:]
+        send(["kind": "metrickit", "payload": obj])
+    }
+
+    // MARK: 发
+    private func send(_ body: [String: Any]) {
+        var d = body
+        let info = Bundle.main.infoDictionary ?? [:]
+        d["build"] = info["CFBundleVersion"] as? String ?? ""
+        d["version"] = info["CFBundleShortVersionString"] as? String ?? ""
+        d["theme"] = UserDefaults.standard.string(forKey: "alcoveTheme") ?? ""
+        d["walls"] = Self.wallInfo()
+        d["at"] = ISO8601DateFormatter().string(from: Date())
+        guard let data = try? JSONSerialization.data(withJSONObject: d) else { return }
+        var req = URLRequest(url: AlcoveAPI.base.appendingPathComponent("api/diag/app"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        AlcoveAPI.session.dataTask(with: req).resume()
+    }
+
+    /// 聊天页壁纸文件：多大、几乘几（只读文件头，不解码）
+    private static func wallInfo() -> [[String: Any]] {
+        let fm = FileManager.default
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let files = ((try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("chatwall_") }
+        return files.map { u in
+            var row: [String: Any] = ["name": u.lastPathComponent]
+            row["bytes"] = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if let src = CGImageSourceCreateWithURL(u as CFURL, nil),
+               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+                row["w"] = props[kCGImagePropertyPixelWidth] ?? 0
+                row["h"] = props[kCGImagePropertyPixelHeight] ?? 0
+            }
+            return row
+        }
     }
 }
