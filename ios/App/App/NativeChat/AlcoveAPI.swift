@@ -770,6 +770,15 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
             shared.trail.append(String(format: "%.1f ", Date().timeIntervalSince(shared.launchedAt)) + s)
             if s.hasPrefix("history:rendered") {
                 UserDefaults.standard.set(true, forKey: launchOKKey)
+                // 绕路：开门时先用天使主题开，消息列表出来了再换回糖玻璃（她试过：进来以后再换糖玻璃是好的）
+                if let back = UserDefaults.standard.string(forKey: sugarDetourKey) {
+                    UserDefaults.standard.removeObject(forKey: sugarDetourKey)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        let dark = AlcoveAppearance.isDark
+                        UserDefaults.standard.set(AlcoveAppearance.family(of: back) == "sugar" ? (dark ? "sugar-dark" : "sugar") : back,
+                                                  forKey: AlcoveAppearance.themeKey)
+                    }
+                }
                 if shared.slowReported { shared.send(["kind": "slow_end", "trail": shared.trail]) }
             }
         }
@@ -778,9 +787,18 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
     // 1130 保命开关：上一次打开没走到「消息画完了」（卡在回家中被她划掉），这一次先用天使主题开，别把她锁在门外。
     // 糖玻璃的毛病修好以前，她在糖玻璃里关掉 App 再开就会这样；换回来是天使主题，糖玻璃在设置里还能再点回去
     static let launchOKKey = "appDiagLaunchOK"
+    static let sugarDetourKey = "appDiagSugarDetour"
     private static func safeModeIfLastLaunchStuck() {
         let d = UserDefaults.standard
         let theme = d.string(forKey: AlcoveAppearance.themeKey) ?? ""
+        // 1130 #6490 糖玻璃冷启动卡在「回家中」的根子还没抓到；她试过「天使主题开门、进来再换糖玻璃」是好的——
+        // 那就每次开门都这么绕一下：先换成天使主题开，消息列表出来了（mark rendered）再自动换回糖玻璃。根子修好后删掉这段
+        if AlcoveAppearance.family(of: theme) == "sugar" {
+            d.set(theme, forKey: sugarDetourKey)
+            d.set(AlcoveAppearance.isDark(theme) ? "treehouse-dark" : "treehouse", forKey: AlcoveAppearance.themeKey)
+            d.set(false, forKey: launchOKKey)
+            return
+        }
         if d.object(forKey: launchOKKey) != nil, !d.bool(forKey: launchOKKey),
            AlcoveAppearance.family(of: theme) == "sugar" {
             let dark = AlcoveAppearance.isDark(theme)
