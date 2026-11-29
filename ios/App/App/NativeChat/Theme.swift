@@ -624,9 +624,10 @@ enum MessagesPalette {
     // MARK: - 树屋自己那套（1009 晚 她：「信息主题不是可以调节一大堆颜色吗，把我们树屋主题也加上那些调节的」）
     // 跟信息主题分开存，各调各的。#3518 有了黑夜版：白天沿用原来的键（她调过的不丢），黑夜另存一套 msgColorTreehouseNight.*
 
-    static func thKey(_ item: Item, dark: Bool = AlcoveAppearance.isDark) -> String {
+    /// sugar：这一套是不是糖玻璃的（nil＝看聊天页现在是不是糖玻璃）。1129 #6484 工作室钉在天使主题上，主聊天是糖玻璃时也要拿到树屋自己那套
+    static func thKey(_ item: Item, dark: Bool = AlcoveAppearance.isDark, sugar: Bool? = nil) -> String {
         // 1129 糖玻璃也走这一套（它挂在树屋骨架上），单独存；#6483 她：「在黑夜调气泡回到白天根本回不去」——白天黑夜各一套
-        if AlcoveAppearance.sugarActive {
+        if sugar ?? AlcoveAppearance.sugarActive {
             _ = sugarSplitOnce
             return (dark ? "msgColorSugarNight." : "msgColorSugar.") + item.rawValue
         }
@@ -669,8 +670,8 @@ enum MessagesPalette {
         }
     }
 
-    static func thStored(_ item: Item, dark: Bool = AlcoveAppearance.isDark) -> Color? {
-        guard let hex = UserDefaults.standard.string(forKey: thKey(item, dark: dark)), !hex.isEmpty else { return nil }
+    static func thStored(_ item: Item, dark: Bool = AlcoveAppearance.isDark, sugar: Bool? = nil) -> Color? {
+        guard let hex = UserDefaults.standard.string(forKey: thKey(item, dark: dark, sugar: sugar)), !hex.isEmpty else { return nil }
         return Color(hexString: hex)
     }
 
@@ -690,15 +691,16 @@ enum MessagesPalette {
     /// 九项全上：她在树屋（这一档白天 / 黑夜）里调过的盖上去，没调过的还是树屋原样
     static func applyTreehouse(to theme: AlcoveTheme, dark: Bool) -> AlcoveTheme {
         var t = theme   // 树屋恢复默认时使用树屋本身，不继承其他主题的自选色。
-        if let c = thStored(.timestamp, dark: dark) { t.timestamp = c }
-        if let c = thStored(.thought, dark: dark) { t.thought = c }
-        if let c = thStored(.divider, dark: dark) { t.divider = c }
-        if let c = thStored(.bubbleUser, dark: dark) { t.bubbleUser = c }
-        if let c = thStored(.bubbleAI, dark: dark) { t.bubbleAI = c }
-        if let c = thStored(.textUser, dark: dark) { t.textUser = c }
-        if let c = thStored(.textAI, dark: dark) { t.textAI = c }
-        if let c = thStored(.readTick, dark: dark) { t.readTick = c }
-        if let c = thStored(.sendButton, dark: dark) { t.sendButton = c }
+        let s = theme.isSugar   // 哪一套键看传进来的主题本身，不看聊天页现在是什么（工作室钉在天使主题）
+        if let c = thStored(.timestamp, dark: dark, sugar: s) { t.timestamp = c }
+        if let c = thStored(.thought, dark: dark, sugar: s) { t.thought = c }
+        if let c = thStored(.divider, dark: dark, sugar: s) { t.divider = c }
+        if let c = thStored(.bubbleUser, dark: dark, sugar: s) { t.bubbleUser = c }
+        if let c = thStored(.bubbleAI, dark: dark, sugar: s) { t.bubbleAI = c }
+        if let c = thStored(.textUser, dark: dark, sugar: s) { t.textUser = c }
+        if let c = thStored(.textAI, dark: dark, sugar: s) { t.textAI = c }
+        if let c = thStored(.readTick, dark: dark, sugar: s) { t.readTick = c }
+        if let c = thStored(.sendButton, dark: dark, sugar: s) { t.sendButton = c }
         // 玻璃气泡不带底色：她那边原来是「深泡配浅字」，换成玻璃浅字就看不见了，没单独调过就跟正文墨色走
         if thGlass && !theme.isSugar && thStored(.textUser, dark: dark) == nil { t.textUser = t.text }
         return t

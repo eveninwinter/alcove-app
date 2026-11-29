@@ -8470,22 +8470,25 @@ private struct NativeStudioView: View {
     @State private var flashID: Int?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("alcoveTheme") private var themeName = "haven"
-    private var theme: AlcoveTheme { .panelNamed(themeName) }
+    // 1129 #6484 她：「让工作室一直跟随天使主题吧」——不管聊天页换成什么，工作室钉在天使主题（Sanctus＝树屋那族），
+    // 白天黑夜照旧跟全屋按钮翻；壁纸用自己那一份（不碰聊天页的 ChatWallpaperStore.shared）
+    private var studioThemeName: String { _ = houseAppearance; _ = themeName; return AlcoveAppearance.isDark ? "treehouse-dark" : "treehouse" }
+    private var theme: AlcoveTheme { .panelNamed(studioThemeName) }
     // 1014 她：「工作室的页面 啥主题就跟啥主题的聊天页保持一致」「不能直接代码一样吗」——
     // 底就是聊天页那张壁纸（同一个 ChatWallpaperStore，含她换的图和模糊），气泡用聊天页同一个零件
     // （树屋 TreehouseBubbleFill、信息 MessagesBubbleFill，玻璃 / 雾玻璃 / 调色全跟聊天页的设置走）。顶栏和交付卡还用面板色。
-    @ObservedObject private var chatWall = ChatWallpaperStore.shared
+    @StateObject private var chatWall = ChatWallpaperStore()
     @AppStorage("wallStamp") private var wallStamp = 0.0
     @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0
     @State private var frostedWall: CGRect?
     @AppStorage(MessagesPalette.stampKey) private var paletteStamp = 0.0
     @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""
-    private var chatTheme: AlcoveTheme { _ = paletteStamp; _ = houseAppearance; return .named(themeName) }
-    private func refreshChatWall() { chatWall.refresh(themeName: themeName, theme: chatTheme, wallStamp: wallStamp) }
+    private var chatTheme: AlcoveTheme { _ = paletteStamp; _ = houseAppearance; return .named(studioThemeName) }
+    private func refreshChatWall() { chatWall.refresh(themeName: studioThemeName, theme: chatTheme, wallStamp: wallStamp) }
     // 0924 她要的：聊天页选了 Kakao，工作室半屏也跟着那套包走——壁纸、九宫格气泡、头像名字、时间贴气泡旁、日期胶囊。
     // 顶栏按钮照旧，名字就是「工作室」。别的主题一个像素不变。
     @ObservedObject private var kakaoPacks = KakaoPackStore.shared
-    private var isKakao: Bool { themeName == "kakao" }
+    private var isKakao: Bool { false }   // 1129 #6484 工作室钉在天使主题，Kakao 那套不再跟
     // 0924 她要的：工作室的字号跟聊天页那个「字号」设置走，字体已经跟全局走了
     @AppStorage("chatFontSize") private var chatFontSize = 14
     private var studioFontSize: CGFloat { CGFloat(chatFontSize) }
