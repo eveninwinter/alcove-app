@@ -2269,9 +2269,11 @@ private struct NativeSettingsView: View {
     private func saveWallpaper(_ item: PhotosPickerItem?) {
         guard let item else { return }
         Task {
+            // 1129 相册原图可能好几千像素：存之前缩到屏幕那么大（长边 ≤ 2800 像素），聊天页铺、玻璃卡糊都轻
             guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let jpeg = image.jpegData(compressionQuality: 0.9) else { return }
+                  let picked = UIImage(data: data) else { return }
+            let image = Self.fitWallpaper(picked)
+            guard let jpeg = image.jpegData(compressionQuality: 0.9) else { return }
             let file = ChatWallpaperStore.fileName(for: themeName)
             let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent(file)
@@ -2279,6 +2281,15 @@ private struct NativeSettingsView: View {
             WallSchemes.syncActiveImage(themeName)   // 1120 记进当前方案
             wallStamp = Date().timeIntervalSince1970
         }
+    }
+
+    static func fitWallpaper(_ img: UIImage, longEdge: CGFloat = 2800) -> UIImage {
+        let px = CGSize(width: img.size.width * img.scale, height: img.size.height * img.scale)
+        let k = longEdge / max(px.width, px.height)
+        guard k < 1 else { return img }
+        let size = CGSize(width: (px.width * k).rounded(), height: (px.height * k).rounded())
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
     }
 
     private func resetWallpaper() {

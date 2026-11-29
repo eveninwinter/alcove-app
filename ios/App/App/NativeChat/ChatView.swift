@@ -9247,7 +9247,8 @@ struct FrostedWallLens: View {
     }
 
     private func blurred(_ image: UIImage, key: String, wall: CGRect) -> AnyView? {
-        if radius <= 0 { return AnyView(Image(uiImage: image).resizable().scaledToFill()) }
+        // 不糊的时候也走缓存（半径 0 只缩图不糊），别直接把几千像素的原图再画一遍
+        if radius <= 0, image.size.width * image.scale <= wall.width * 3.5 { return AnyView(Image(uiImage: image).resizable().scaledToFill()) }
         guard let out = cache.image(source: image, sourceKey: key, radiusPt: radius, wall: wall.size) else { return nil }
         return AnyView(Image(uiImage: out).resizable().scaledToFill())
     }
@@ -9318,8 +9319,19 @@ final class FrostedWallCache: ObservableObject {
         let px = CGSize(width: cg.width, height: cg.height)
         guard px.width > 0, px.height > 0, wall.width > 0, wall.height > 0 else { return nil }
         // 屏幕上 1 点 = 图上几像素
-        let pxPerPt = 1 / max(wall.width / px.width, wall.height / px.height)
-        let input = CIImage(cgImage: cg)
+        var pxPerPt = 1 / max(wall.width / px.width, wall.height / px.height)
+        var input = CIImage(cgImage: cg)
+        // 1129 她换了好多相册大图当壁纸后，390 起一打开就卡在「回家中…」：糖玻璃的玻璃卡 / 底栏拿整张原图（可能几千像素）去糊。
+        // 先缩到屏幕那么细（1 点 ≤ 3 像素）再糊，多大的图都一样轻
+        if pxPerPt > 3, let scale = CIFilter(name: "CILanczosScaleTransform") {
+            scale.setValue(input, forKey: kCIInputImageKey)
+            scale.setValue(3 / pxPerPt, forKey: kCIInputScaleKey)
+            scale.setValue(1.0, forKey: kCIInputAspectRatioKey)
+            if let small = scale.outputImage {
+                input = small.transformed(by: CGAffineTransform(translationX: -small.extent.minX, y: -small.extent.minY))
+                pxPerPt = 3
+            }
+        }
         let blur = CIFilter(name: "CIGaussianBlur")
         blur?.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
         blur?.setValue(radiusPt * pxPerPt * 0.5, forKey: kCIInputRadiusKey)
@@ -9331,7 +9343,7 @@ final class FrostedWallCache: ObservableObject {
             out = color.outputImage ?? out
         }
         guard let rendered = context.createCGImage(out.cropped(to: input.extent), from: input.extent) else { return nil }
-        return UIImage(cgImage: rendered, scale: image.scale, orientation: image.imageOrientation)
+        return UIImage(cgImage: rendered, scale: 1, orientation: image.imageOrientation)
     }
 }
 

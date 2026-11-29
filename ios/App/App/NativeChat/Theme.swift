@@ -366,8 +366,6 @@ struct AlcoveTheme {
         if black {
             // 1129 她：「黑夜的主题很多地方没跟上日夜切换」——气泡还是浅的（字照旧 #3E343A），
             // 但压在玻璃 / 壁纸上的那些字（系统提示、淡字、时间、分隔线）黑夜换浅色，深色壁纸上看得清
-            t.text = Color(red: 0xEE/255, green: 0xE8/255, blue: 0xEC/255)
-            t.textDim = Color(red: 0xC4/255, green: 0xB6/255, blue: 0xBF/255)
             t.thought = Color(red: 0xD9/255, green: 0xCA/255, blue: 0xD3/255)
             t.timestamp = Color(red: 0xD9/255, green: 0xCA/255, blue: 0xD3/255)
             t.divider = Color(red: 0xB8/255, green: 0xA9/255, blue: 0xB2/255)
