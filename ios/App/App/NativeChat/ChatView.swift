@@ -5970,7 +5970,10 @@ struct MessageRow: View {
               }
               }
                 if processOpen {
-                    VStack(alignment: .leading, spacing: 8) {
+                    // 1129 她：「旁白的左右占比大一点，几乎占满左右，右边只留比左边大一点点的空隙」（糖玻璃、天使主题一样）——
+                    // 这块跟他的气泡同一列，那一列右边固定让 48；树屋骨架下只让旁白往右多伸 29（左≈26、右≈30），气泡不动。
+                    // 包一层 AnyView：这串在消息行里，别再加深类型（384 那次栈撑爆）
+                    AnyView(VStack(alignment: .leading, spacing: 8) {
                         if !turnBlocks.isEmpty {
                             ForEach(turnBlocks) { blk in
                                 switch blk {
@@ -5997,6 +6000,7 @@ struct MessageRow: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    .padding(.trailing, theme.isTreehouse ? -29 : 0))
                     .transition(.opacity)
                 }
             }
