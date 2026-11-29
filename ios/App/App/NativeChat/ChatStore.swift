@@ -248,9 +248,11 @@ final class ChatStore: ObservableObject {
     private var idlePollsWhileLive = 0
 
     func start() {
+        AppDiag.mark("store:start\(pollTask == nil ? "" : "（已经在跑）")")
         guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
             await self?.refreshHerAsleep()
+            AppDiag.mark("herAsleep:done")
             await self?.initialLoad()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: self?.pollInterval() ?? 2_500_000_000)

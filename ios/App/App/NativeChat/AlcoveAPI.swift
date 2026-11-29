@@ -755,13 +755,39 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
     private var timer: DispatchSourceTimer?
 
     static func start() {
+        safeModeIfLastLaunchStuck()
         shared.startWatchdog()
         MXMetricManager.shared.add(shared)
         shared.uploadPast()
     }
 
+    private var trail: [String] = []
+    private var slowReported = false
+
     static func mark(_ s: String) {
-        shared.q.async { shared.stage = s; shared.stageAt = Date() }
+        shared.q.async {
+            shared.stage = s; shared.stageAt = Date()
+            shared.trail.append(String(format: "%.1f ", Date().timeIntervalSince(shared.launchedAt)) + s)
+            if s.hasPrefix("history:rendered") {
+                UserDefaults.standard.set(true, forKey: launchOKKey)
+                if shared.slowReported { shared.send(["kind": "slow_end", "trail": shared.trail]) }
+            }
+        }
+    }
+
+    // 1130 保命开关：上一次打开没走到「消息画完了」（卡在回家中被她划掉），这一次先用天使主题开，别把她锁在门外。
+    // 糖玻璃的毛病修好以前，她在糖玻璃里关掉 App 再开就会这样；换回来是天使主题，糖玻璃在设置里还能再点回去
+    static let launchOKKey = "appDiagLaunchOK"
+    private static func safeModeIfLastLaunchStuck() {
+        let d = UserDefaults.standard
+        let theme = d.string(forKey: AlcoveAppearance.themeKey) ?? ""
+        if d.object(forKey: launchOKKey) != nil, !d.bool(forKey: launchOKKey),
+           AlcoveAppearance.family(of: theme) == "sugar" {
+            let dark = AlcoveAppearance.isDark(theme)
+            d.set(dark ? "treehouse-dark" : "treehouse", forKey: AlcoveAppearance.themeKey)
+            shared.q.async { shared.send(["kind": "safe_mode", "from_theme": theme]) }
+        }
+        d.set(false, forKey: launchOKKey)
     }
 
     private func startWatchdog() {
@@ -774,6 +800,11 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
 
     private func tick() {
         let now = Date()
+        // 主线程没卡死、可是 15 秒了还没画出消息（她 401 的样子）：把走到哪一步整串报上来
+        if !slowReported, now.timeIntervalSince(launchedAt) > 15, !trail.contains(where: { $0.contains("history:rendered") }) {
+            slowReported = true
+            send(["kind": "slow", "stage": stage, "trail": trail])
+        }
         if let out = pingOut {
             let stuck = now.timeIntervalSince(out)
             if stuck > 90 { pingOut = nil; reportedThisHang = false; return }   // 多半是退到后台被挂起又回来，不算卡

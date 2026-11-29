@@ -361,11 +361,13 @@ struct ChatView: View {
             LocalImageViewer(image: img) { previewImage = nil }
         }
         .onAppear {
+            AppDiag.mark("chat:onAppear \(themeName)")
             wallpaperStore.refresh(
                 themeName: themeName,
                 theme: theme,
                 wallStamp: wallStamp
             )
+            AppDiag.mark("chat:wallpaper.refresh 完")
             store.start()
             if theme.isKakao || !KakaoPackStore.shared.selectedFontID.isEmpty { KakaoPackStore.shared.refresh() }   // 0924 开门就把主题包 / 字体名单拉一遍
             music.startRemotePolling()
