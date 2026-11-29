@@ -1,0 +1,49 @@
+name: Sim probe
+
+# 1130 #6499 糖玻璃冷启动卡在「回家中」：在云端 Mac 的模拟器里自己复现，不用她装包试。
+# 只在 sim-probe 分支上跑，不出安装包、不碰 TestFlight。App 连的是这台机器上的假后台（消息是编的），
+# 截图、主线程栈、系统日志全部传回家里服务器，不放 GitHub（仓库公开）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [sim-probe]
+
+jobs:
+  sim:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Allow http to the local fake backend (simulator build only)
+        run: |
+          plutil -remove NSAppTransportSecurity ios/App/App/Info.plist 2>/dev/null || true
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true,"NSAllowsLocalNetworking":true}' ios/App/App/Info.plist
+      - name: Install CocoaPods
+        working-directory: ios/App
+        run: pod install
+      - name: Build for simulator
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild -version | tr '\n' ' ' | sed 's/^/::notice::/'; echo
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
+            -sdk iphonesimulator -arch arm64 ONLY_ACTIVE_ARCH=YES \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build 2>&1 \
+            | tee /tmp/sim-build.log | grep -E "error:|BUILD" || true
+          APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/App.app 2>/dev/null | head -1)
+          if [ -z "$APP" ]; then grep -E "error:" /tmp/sim-build.log | tail -20 | cut -c1-600 | sed 's/^/::error::/'; exit 1; fi
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Reproduce
+        run: bash ci/sim/run.sh "$APP" "$RUNNER_TEMP/out" 2>&1 | tail -40
+      - name: Send results home
+        if: always()
+        env:
+          ALCOVE_KEY: ${{ secrets.ALCOVE_LOC_TOKEN }}
+        run: python3 ci/sim/upload.py "$RUNNER_TEMP/out"

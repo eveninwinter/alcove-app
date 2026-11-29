@@ -214,6 +214,12 @@ struct RootView: View {
         .blur(radius: housePage == nil || theme.isPaper ? 0 : 2.2)
         .animation(.easeOut(duration: 0.20), value: housePage != nil)
         .onAppear {
+            #if targetEnvironment(simulator)
+            // 1130 #6499 云端模拟器复现：没人点开屏右下角 Enter，按环境变量几秒后替她点（手机上这段不存在）
+            if let s = ProcessInfo.processInfo.environment["ALCOVE_SPLASH_ENTER"], let sec = Double(s) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + sec) { withAnimation(.easeOut(duration: 0.6)) { showSplash = false } }
+            }
+            #endif
             // 0925 她定的：玻璃主题和「你们两个」那个 App 图标都删了。还停在玻璃主题的换成信息主题（深浅照全屋开关），
             // 还用着那个图标的换回默认图标
             if AlcoveAppearance.family(of: themeName) == "glass" {

@@ -12,7 +12,13 @@ enum AlcoveAPI {
     static let newHomeBase = URL(string: "https://alcove-next.ob-memory.uk")!
     static let tryNewHomeKey = "alcoveTryNewHome"
     static var tryingNewHome: Bool { UserDefaults.standard.bool(forKey: tryNewHomeKey) }
-    static var base: URL { tryingNewHome ? newHomeBase : homeBase }
+    static var base: URL {
+        #if targetEnvironment(simulator)
+        // 1130 #6499 云端模拟器复现：连跑在那台 Mac 上的假服务器（编的消息），不碰家里的真数据。手机上这段不存在
+        if let s = ProcessInfo.processInfo.environment["ALCOVE_BASE"], let u = URL(string: s) { return u }
+        #endif
+        return tryingNewHome ? newHomeBase : homeBase
+    }
 
     /// 1112 #5044 锁门：外网进来的请求后台都要这把钥匙（CI 从 GitHub Secrets 注入 Info.plist 的 AlcoveLocToken，跟位置上报同一把）。
     /// 我们自己的请求带在头里；AsyncImage、播放器、网页这些不走我们 session 的，靠同名 cookie 带过去
