@@ -258,6 +258,10 @@ struct GroupChatView: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 dock.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 + 12 }
             }
+            // 1129 她截图：群里整片字和气泡都糊了——重写时漏了这两行（原来的群聊和主聊天都有）：
+            // 列表罩着遮罩时系统那层滚动边缘模糊会糊到整个列表，顶上关掉、底下用 soft，跟主聊天糖玻璃一模一样
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .scrollEdgeEffectHidden(true, for: .top)
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture { focused = false }
         }
