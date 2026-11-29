@@ -26,6 +26,9 @@ final class ChatWallpaperStore: ObservableObject {
     @Published private(set) var descriptor = ChatWallpaperDescriptor(
         source: .asset("ChatWall")
     )
+    /// 1129 #6485 糊之前的原图（壁纸模糊滑杆没拉就是 nil＝跟 descriptor 一样）。糖玻璃的玻璃卡用它自己糊，
+    /// 不吃外面那层壁纸模糊——她：「选了内框全透应该是清晰的，但是还是模糊的」
+    @Published private(set) var raw: ChatWallpaperDescriptor?
 
     private var loadedKey = ""
 
@@ -71,6 +74,7 @@ final class ChatWallpaperStore: ObservableObject {
         let key = "\(themeName)|\(wallStamp)|\(fileName)|\(KakaoPackStore.shared.selectedID)|\(KakaoPackStore.shared.stamp)|\(thBlur)"
         guard key != loadedKey else { return }
         loadedKey = key
+        raw = nil
 
         let url = FileManager.default.urls(
             for: .documentDirectory,
@@ -133,6 +137,7 @@ final class ChatWallpaperStore: ObservableObject {
 extension ChatWallpaperStore {
     /// 糊图放后台算，算完还是这把钥匙才换上（滑杆拖得快时，旧的那几张算完就扔）
     fileprivate func applyBlurred(_ image: UIImage, points: Double, key: String) {
+        raw = ChatWallpaperDescriptor(source: .image(image))
         Task.detached(priority: .userInitiated) { [weak self] in
             let out = TreehouseWallBlur.blurred(image, points: points)
             await MainActor.run {
@@ -260,6 +265,10 @@ private struct ChatWallpaperViewportInsetKey: EnvironmentKey {
     static let defaultValue = CGSize.zero
 }
 
+private struct ChatWallpaperRawKey: EnvironmentKey {
+    static let defaultValue: ChatWallpaperDescriptor? = nil
+}
+
 extension EnvironmentValues {
     var chatWallpaperDescriptor: ChatWallpaperDescriptor {
         get { self[ChatWallpaperDescriptorKey.self] }
@@ -271,6 +280,12 @@ extension EnvironmentValues {
         set { self[ChatWallpaperViewportSizeKey.self] = newValue }
     }
 
+
+    /// 1129 #6485 糊之前的原图壁纸（nil＝跟 chatWallpaperDescriptor 一样），糖玻璃的玻璃卡拿它自己糊
+    var chatWallpaperRaw: ChatWallpaperDescriptor? {
+        get { self[ChatWallpaperRawKey.self] }
+        set { self[ChatWallpaperRawKey.self] = newValue }
+    }
 
     var frostedWallFrame: CGRect? {
         get { self[FrostedWallFrameKey.self] }

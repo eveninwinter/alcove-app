@@ -280,12 +280,18 @@ struct SugarGlassCard: View {
     @AppStorage(SugarCardFog.dayKey) private var dayFog = SugarCardFog.standard
     @AppStorage(SugarCardFog.nightKey) private var nightFog = SugarCardFog.standard
     @AppStorage(AlcoveAppearance.themeKey) private var themeName = "haven"   // 按月亮时重画
+    @Environment(\.chatWallpaperDescriptor) private var descriptor
+    @Environment(\.chatWallpaperRaw) private var raw
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let _ = themeName
-        let fog = AlcoveAppearance.isDark ? nightFog : dayFog
-        FrostedWallLens(fog: min(1, max(0, fog)), night: false)
+        let fog = min(1, max(0, AlcoveAppearance.isDark ? nightFog : dayFog))
+        // 1129 #6485 她：「选了内框全透应该是清晰的，但是还是模糊的」——里面拿没糊过的原图自己糊（不吃外面那层壁纸模糊），
+        // 刻度从 0 起：最左＝不糊、不盖白；默认 0.235 ≈ 糊 11 点、白 0.13，跟原来那档一样
+        FrostedWallLens(fog: fog, night: false,
+                        radiusOverride: Int((fog * 47).rounded()), tintOverride: fog * 0.55)
+            .environment(\.chatWallpaperDescriptor, raw ?? descriptor)
             .clipShape(shape)
             .overlay(shape.inset(by: 1.5).stroke(Color.white.opacity(0.22), lineWidth: 1))
             .overlay(shape.inset(by: 2).stroke(Color.white.opacity(0.35), lineWidth: 6).blur(radius: 5).clipShape(shape))

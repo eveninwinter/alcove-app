@@ -148,6 +148,7 @@ enum GroupLook {
 @MainActor
 final class GroupWallStore: ObservableObject {
     @Published private(set) var descriptor = ChatWallpaperDescriptor(source: .asset("SugarWallDots"))
+    @Published private(set) var raw: ChatWallpaperDescriptor?   // 糊之前的原图，玻璃卡自己糊（跟主聊天一样）
     private var loadedKey = ""
 
     func refresh(stamp: Double) {
@@ -162,9 +163,11 @@ final class GroupWallStore: ObservableObject {
         guard let image = (AlcoveAppearance.isDark ? UIImage(contentsOfFile: night) : nil)
                 ?? UIImage(contentsOfFile: day) ?? UIImage(named: "SugarWallDots") else { return }
         if blur <= 0 {
+            raw = nil
             descriptor = ChatWallpaperDescriptor(source: .image(image))
             return
         }
+        raw = ChatWallpaperDescriptor(source: .image(image))
         Task.detached(priority: .userInitiated) { [weak self] in
             let out = TreehouseWallBlur.blurred(image, points: blur)
             await MainActor.run {
@@ -213,6 +216,7 @@ struct GroupChatView: View {
                 messageList
             }
             .environment(\.chatWallpaperDescriptor, wall.descriptor)
+            .environment(\.chatWallpaperRaw, wall.raw)
             .environment(\.chatWallpaperViewportSize, root.size)
             .environment(\.frostedWallFrame, frostedWall)
         }

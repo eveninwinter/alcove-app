@@ -196,6 +196,7 @@ struct ChatView: View {
             }
             .coordinateSpace(name: "alcoveChatRoot")
             .environment(\.chatWallpaperDescriptor, wallpaperStore.descriptor)
+            .environment(\.chatWallpaperRaw, wallpaperStore.raw)
             .environment(\.chatWallpaperViewportSize, root.size)
             .environment(\.frostedWallFrame, frostedWall)
         }
@@ -8740,6 +8741,7 @@ struct ChatLookPreview: View {
             }
             .coordinateSpace(name: "alcoveChatRoot")
             .environment(\.chatWallpaperDescriptor, wallpaper.descriptor)
+            .environment(\.chatWallpaperRaw, wallpaper.raw)
             .environment(\.chatWallpaperViewportSize, proxy.size)
             .environment(\.frostedWallFrame, frostedWall)
         }
@@ -9184,13 +9186,16 @@ struct FrostedWallLens: View {
     let fog: Double
     let night: Bool
     var isUser = false
+    /// 1129 #6485 糖玻璃卡自己定刻度：糊几点、盖多少白（nil＝气泡那套刻度）。0 点＝不糊，直接铺原图
+    var radiusOverride: Int? = nil
+    var tintOverride: Double? = nil
     @AppStorage(MessagesPalette.stampKey) private var paletteStamp = 0.0
     @Environment(\.chatWallpaperDescriptor) private var descriptor
     @Environment(\.frostedWallFrame) private var wallFrame
     @ObservedObject private var cache = FrostedWallCache.shared
 
-    private var radius: Int { Int((3 + fog * 34).rounded()) }
-    private var tint: Double { night ? 0.10 + fog * 0.34 : 0.06 + fog * 0.30 }
+    private var radius: Int { radiusOverride ?? Int((3 + fog * 34).rounded()) }
+    private var tint: Double { tintOverride ?? (night ? 0.10 + fog * 0.34 : 0.06 + fog * 0.30) }
 
     var body: some View {
         GeometryReader { g in
@@ -9238,6 +9243,7 @@ struct FrostedWallLens: View {
     }
 
     private func blurred(_ image: UIImage, key: String, wall: CGRect) -> AnyView? {
+        if radius <= 0 { return AnyView(Image(uiImage: image).resizable().scaledToFill()) }
         guard let out = cache.image(source: image, sourceKey: key, radiusPt: radius, wall: wall.size) else { return nil }
         return AnyView(Image(uiImage: out).resizable().scaledToFill())
     }
