@@ -45,6 +45,11 @@ struct AlcoveTheme {
     // 1009 #3501 她要的「树屋」：也挂在信息骨架上，气泡 / 顶栏 / 输入框 / 时间照她的成品 alcove chat page.html 画，
     // 壁纸是那张字符画树（资源 ChatWallTreehouse）。只有一版，不分白天黑夜（跟 Kakao 一样）
     var isTreehouse: Bool = false
+    // 1129 她定的「糖玻璃 Sugar Glass」：挂在树屋骨架上（时间戳、头像、发图排版全照树屋），
+    // 外圈壁纸＋中间一整块磨砂玻璃卡、亮面胶囊按钮、果冻气泡（九宫格图 SugarBubbleHim / SugarBubbleHer）。
+    // 按月亮＝全屋黑夜：壁纸和玻璃里面一点不变，只把粉按钮换成黑亮面（sugarBlack）
+    var isSugar: Bool = false
+    var sugarBlack: Bool = false
     // 0902 她要的两个可调色位：思绪/过程线、各种截断线（时间戳截断、做了一场梦、切歌那一行）。
     // 没调过就是 nil，回落到 textDim——别的主题一个像素不变。
     var thought: Color? = nil
@@ -144,6 +149,8 @@ struct AlcoveTheme {
     // 1011 她改名：设置里显示 Sanctus · 圣哉。代码、存的键、图和文件夹都还叫 treehouse（她定的「只改名字」）
     static let treehouse = haven.treehouseCopy()
     static let treehouseNight = haven.treehouseCopy(dark: true)
+    static let sugar = haven.sugarCopy(black: false)
+    static let sugarNight = haven.sugarCopy(black: true)
 
     static func named(_ name: String) -> AlcoveTheme {
         switch name {
@@ -156,6 +163,8 @@ struct AlcoveTheme {
         // 1009 #3507 她要的：脚印、时间、思绪那几行跟信息主题一模一样——连她在信息主题里调过的颜色也一起借（白天那份）
         case "treehouse": return MessagesPalette.applyTreehouse(to: .treehouse, dark: false)
         case "treehouse-dark": return MessagesPalette.applyTreehouse(to: .treehouseNight, dark: true)
+        case "sugar": return .sugar
+        case "sugar-dark": return .sugarNight
         default: return .haven
         }
     }
@@ -173,6 +182,7 @@ struct AlcoveTheme {
         // 树屋只改聊天页（日记、梦境另有自己的样子）；别的页面、抽屉、设置页跟信息主题一样借玻璃系
         // （白天 haven、黑夜 midnight），深浅跟全屋按钮走。1010 #3570 她：「现在是跟着纸页走的」——原来借的是纸页
         case "treehouse", "treehouse-dark": return panelNamed(AlcoveAppearance.isDark ? "midnight" : "haven")
+        case "sugar", "sugar-dark": return panelNamed(AlcoveAppearance.isDark ? "midnight" : "haven")   // 1129 糖玻璃也只改聊天页
         case "midnight":
             return midnight.panelCopy(
                 splashBg: [
@@ -334,6 +344,25 @@ struct AlcoveTheme {
         return t
     }
 
+    /// 1129 糖玻璃：骨架是白天的树屋（isMessages＋isTreehouse 都开着，时间戳 / 头像 / 发图一律照树屋走），
+    /// 颜色照她定稿的预览：玻璃里的字 #3E343A、时间那行 #7D6170、淡字 #9C8792。
+    /// 玻璃里面白天黑夜一样（她：「里面要根据壁纸来」），所以这里 isDark 永远 false，黑夜只看 sugarBlack 换按钮
+    fileprivate func sugarCopy(black: Bool) -> AlcoveTheme {
+        var t = treehouseCopy(dark: false)
+        let ink = Color(red: 0x3E/255, green: 0x34/255, blue: 0x3A/255)
+        let stamp = Color(red: 0x7D/255, green: 0x61/255, blue: 0x70/255)
+        let soft = Color(red: 0x9C/255, green: 0x87/255, blue: 0x92/255)
+        t.isSugar = true
+        t.sugarBlack = black
+        t.textUser = ink
+        t.textAI = ink
+        t.thought = stamp
+        t.timestamp = stamp
+        t.divider = soft
+        t.sendButton = black ? Color(red: 0x2A/255, green: 0x2A/255, blue: 0x2A/255) : Color(red: 0xFA/255, green: 0x8B/255, blue: 0xBB/255)
+        return t
+    }
+
     private func paperCopy(dark: Bool) -> AlcoveTheme {
         let paper = dark ? Color(red: 24/255, green: 24/255, blue: 25/255)
                          : Color(red: 248/255, green: 248/255, blue: 246/255)
@@ -386,6 +415,7 @@ enum AlcoveAppearance {
         case "imessage", "imessage-dark": return "imessage"
         case "kakao": return "kakao"
         case "treehouse", "treehouse-dark": return "treehouse"
+        case "sugar", "sugar-dark": return "sugar"
         default: return "glass"
         }
     }
@@ -393,7 +423,7 @@ enum AlcoveAppearance {
     /// 只管聊天页、自己不分深浅的皮（Kakao、树屋）：别的页面拿它画会恒按白天，得改认全屋按钮
     static func chatOnly(_ name: String) -> Bool {
         let f = family(of: name)
-        return f == "kakao" || f == "treehouse"
+        return f == "kakao" || f == "treehouse" || f == "sugar"
     }
 
     static func themeName(family: String, dark: Bool) -> String {
@@ -402,13 +432,17 @@ enum AlcoveAppearance {
         case "imessage": return dark ? "imessage-dark" : "imessage"
         case "kakao": return "kakao"   // 主题包自己带颜色，没有夜里那版
         case "treehouse": return dark ? "treehouse-dark" : "treehouse"   // #3518 起树屋也分白天黑夜
+        case "sugar": return dark ? "sugar-dark" : "sugar"               // 1129 糖玻璃：黑夜只换按钮
         default: return dark ? "midnight" : "haven"
         }
     }
 
     static func isDark(_ themeName: String) -> Bool {
-        themeName == "midnight" || themeName == "paper-dark" || themeName == "imessage-dark" || themeName == "treehouse-dark"
+        themeName == "midnight" || themeName == "paper-dark" || themeName == "imessage-dark" || themeName == "treehouse-dark" || themeName == "sugar-dark"
     }
+
+    /// 1129 聊天页现在是不是糖玻璃（它的玻璃里面不分深浅，树屋那套墨色要按白天来）
+    static var sugarActive: Bool { family(of: UserDefaults.standard.string(forKey: themeKey) ?? "") == "sugar" }
 
     /// 开关当下是不是黑夜（读不到就按聊天主题的深浅兜底）
     static var isDark: Bool {

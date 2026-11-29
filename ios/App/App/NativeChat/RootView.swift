@@ -103,6 +103,9 @@ struct RootView: View {
                     Button("取消", role: .cancel) {}
                     Button("打过去") { if activeCall == nil { activeCall = .outgoing } }
                 }
+                // 1129 糖玻璃：电话、音乐按钮在聊天页底栏，按了递到这里（拨号照旧先确认）
+                .onReceive(NotificationCenter.default.publisher(for: .alcoveSugarCall)) { _ in confirmCall = true }
+                .onReceive(NotificationCenter.default.publisher(for: .alcoveSugarMusic)) { _ in presentHouse(.music) }
             ChatView(
                 thinkingEnabled: $thinkingEnabled,
                 thinkingKnown: thinkingKnown,
@@ -401,7 +404,66 @@ struct RootView: View {
     }
 
     @ViewBuilder private var messagesTopBar: some View {
-        if theme.isTreehouse { treehouseTopBar } else { messagesTopBarCore }
+        if theme.isSugar { sugarTopBar } else if theme.isTreehouse { treehouseTopBar } else { messagesTopBarCore }
+    }
+
+    /// 1129 糖玻璃顶栏（她 #6369 定的）：左边小房子亮面圆按钮＝房间（不写字）｜他的头像＋名字＋模型（💤）｜
+    /// 右边粉心＋心跳数（没有框）、「菜单」亮面胶囊。药盒、电话、音乐挪到底栏那排；下面一根粉白条纹的上下文进度条，落在玻璃卡里。
+    /// 高度跟树屋一样 84（聊天页、贴纸层、听歌胶囊那几处都按 84 对齐）
+    private var sugarTopBar: some View {
+        let gloss = SugarPalette.gloss(theme)
+        return VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 9) {
+                Button {
+                    NotificationCenter.default.post(name: .alcoveOpenRoomPicker, object: nil)
+                } label: {
+                    SugarRoundLabel(systemName: "house.fill", gloss: gloss)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择房间")
+                HStack(alignment: .center, spacing: 8) {
+                    Group {
+                        if let img = avatarImage {
+                            Image(uiImage: img).resizable().scaledToFill()
+                        } else {
+                            Circle().fill(Color.white)
+                                .overlay(Image(systemName: "sparkle").font(.system(size: 13)).foregroundColor(SugarPalette.heart))
+                        }
+                    }
+                    .frame(width: 36, height: 36)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
+                    .overlay(Circle().stroke(Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255), lineWidth: 1).padding(-0.5))
+                    .shadow(color: Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3), radius: 2, x: 0, y: 2)
+                    .patWiggle()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟")
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .tracking(0.5)
+                            .foregroundColor(SugarPalette.name)
+                            .lineLimit(1)
+                        SugarModelLabel(asleep: assistantAsleep)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { sendPat() }
+                .onTapGesture { tapHeader() }
+                .onLongPressGesture(minimumDuration: 0.45) { longPressPat() }
+                Spacer(minLength: 8)
+                SugarHeartBadge()
+                Button { presentHouse(.sidebar) } label: {
+                    SugarPillLabel(text: "菜单", systemName: "line.3.horizontal", gloss: gloss)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 6)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 56)
+            TreehouseContextLine(room: chatRoom, sugar: true)
+                .padding(.horizontal, 28)
+                .padding(.top, 12)
+        }
+        .frame(height: 84, alignment: .top)
     }
 
     /// 1009 树屋顶栏，照她成品：‹ ｜头像（36，奶白底）＋名字（宋体、字距拉开）＋模型（斜体灰）｜右边「● 心率」、电话、菜单，

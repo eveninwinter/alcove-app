@@ -72,6 +72,7 @@ struct ChatView: View {
     @State private var showLocationPicker = false   // 1008 加号里的「位置」
     @State private var showSleepSwitch = false      // 1023 #4232 加号里的「我睡着了」开关面板
     @State private var frostedWall: CGRect?   // 1016 毛玻璃气泡对位用：壁纸在屏幕上的位置
+    @State private var sugarDockHeight: CGFloat = 112   // 1129 糖玻璃：底栏玻璃条量出来的高，中间那块玻璃卡停在它上面
     @State private var showPhotoPicker = false
     @State private var showVideoPicker = false   // 1128 #6308 发视频
     @Namespace private var photoTransition
@@ -172,6 +173,16 @@ struct ChatView: View {
                     .measuresFrostedWall($frostedWall)
                     .ignoresSafeArea()
 
+                if theme.isSugar {
+                    // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
+                    SugarGlassCard()
+                        .padding(.top, Self.topSafeInset + 58)
+                        .padding(.bottom, Self.bottomSafeInset + sugarDockHeight + 8)
+                        .padding(.horizontal, 14)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
+
                 if store.loading {
                     ProgressView("回家中…")
                         .tint(theme.textDim)
@@ -186,6 +197,7 @@ struct ChatView: View {
             .environment(\.chatWallpaperDescriptor, wallpaperStore.descriptor)
             .environment(\.chatWallpaperViewportSize, root.size)
             .environment(\.frostedWallFrame, frostedWall)
+            .modifier(SugarLightScheme(on: theme.isSugar))
         }
         .overlay {
             if showEmbroidery { EmbroideryView(isPresented: $showEmbroidery) }
@@ -539,6 +551,8 @@ struct ChatView: View {
                 }
                 // 0924 她抓的：Kakao 的渐隐罩在整个 ScrollView 外面，把顶栏和打字框一起罩淡了。
                 // 改成挂在 safeAreaBar 之前（只罩列表本体），而且只罩顶部那一截，底下不动。
+                // 1129 糖玻璃：消息收在玻璃卡里，左右各让出卡离屏幕边的 14
+                .modifier(SugarScrollMargins(on: theme.isSugar))
                 .modifier(EdgeFadeMaskModifier(enabled: theme.isKakao || theme.isTreehouse, mask: topOnlyFadeMask.ignoresSafeArea()))
                 // 0822 她递的图纸：iMessage 的上下渐进模糊是 iOS 26 系统画的 scroll edge effect，
                 // 自动混下层颜色、日夜自适配，不许用固定色渐变去模拟。
@@ -1902,6 +1916,13 @@ struct ChatView: View {
             .first { $0.isKeyWindow }?.safeAreaInsets.top ?? 59
     }
 
+    private static var bottomSafeInset: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }?.safeAreaInsets.bottom ?? 34
+    }
+
     private var canSend: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !pendingImages.isEmpty || pendingSticker != nil || pendingLink != nil
@@ -2030,7 +2051,11 @@ struct ChatView: View {
                     }
                 }
                 if let pv = store.pendingVoice { voicePreviewCard(pv) }
-                if theme.isTreehouse { treehouseComposerRow }
+                if theme.isSugar {
+                    sugarComposerRow
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sugarDockHeight = $0 + 12 }
+                }
+                else if theme.isTreehouse { treehouseComposerRow }
                 else if theme.isMessages { messagesComposerRow } else { classicComposerBody }
             }
             .background {
@@ -2192,7 +2217,9 @@ struct ChatView: View {
                 }
             }
         } label: {
-            if composerTheme.isTreehouse {
+            if composerTheme.isSugar {
+                SugarRoundLabel(systemName: "plus", gloss: SugarPalette.gloss(composerTheme))
+            } else if composerTheme.isTreehouse {
                 // 1009 树屋：光秃秃一个细加号，不垫玻璃圆（她成品里就是这样）
                 Image(systemName: "plus")
                     .font(.system(size: 21, weight: .light))
@@ -2526,6 +2553,121 @@ struct ChatView: View {
             .padding(.bottom, -2)
         }
         .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 18))
+    }
+
+    /// 1129 糖玻璃底栏：一整条玻璃，上面一排亮面圆按钮（＋ 表情 相册 拍照 ｜ 药盒 月亮 电话 音乐），
+    /// 下面白色输入框（右边话筒）＋「发送」胶囊。月亮＝全屋黑夜开关，按下去按钮整排换成银黑、月亮变太阳。
+    /// 「我睡着了」、模型、通道、过程线都在加号里（她 #6386：模型别放外面）
+    private var sugarComposerRow: some View {
+        let gloss = SugarPalette.gloss(theme)
+        let hasPayload = canSend || store.heldCount > 0 || store.pendingVoice != nil
+        let night = theme.sugarBlack
+        return VStack(spacing: 8) {
+            HStack(spacing: 0) {
+                composerPlusMenu
+                Spacer(minLength: 0)
+                SugarRoundButton(systemName: "face.smiling", gloss: gloss) { showStickers = true }
+                Spacer(minLength: 0)
+                SugarRoundButton(systemName: "photo", gloss: gloss) { showPhotoPicker = true }
+                Spacer(minLength: 0)
+                SugarRoundButton(systemName: "camera", gloss: gloss) { showCamera = true }
+                Spacer(minLength: 0)
+                Rectangle().fill(night ? Color.black.opacity(0.18) : Color(red: 0xEA/255, green: 0xA9/255, blue: 0xC6/255))
+                    .frame(width: 1, height: 24)
+                Spacer(minLength: 0)
+                SugarPillButton(gloss: gloss)
+                Spacer(minLength: 0)
+                SugarRoundButton(systemName: night ? "sun.max" : "moon", gloss: gloss, on: night) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    AlcoveAppearance.apply(dark: !AlcoveAppearance.isDark)
+                }
+                Spacer(minLength: 0)
+                SugarRoundButton(systemName: "phone", gloss: gloss) {
+                    NotificationCenter.default.post(name: .alcoveSugarCall, object: nil)
+                }
+                Spacer(minLength: 0)
+                SugarRoundButton(systemName: "music.note", gloss: gloss) {
+                    NotificationCenter.default.post(name: .alcoveSugarMusic, object: nil)
+                }
+            }
+            .padding(.horizontal, 2)
+            HStack(alignment: .bottom, spacing: 8) {
+                HStack(alignment: .center, spacing: 6) {
+                    if recorder.isRecording {
+                        Button(action: { recorder.cancel() }) {
+                            Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(SugarPalette.soft)
+                                .frame(width: 24, height: 30).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Circle().fill(SugarPalette.heart).frame(width: 7, height: 7)
+                        Text(String(format: "%d:%02d", recorder.seconds / 60, recorder.seconds % 60))
+                            .font(.system(size: 15, design: .rounded).monospacedDigit())
+                            .foregroundColor(SugarPalette.ink)
+                        Text("录音中… 按发送停下").font(.system(size: 13)).foregroundColor(SugarPalette.soft)
+                        Spacer(minLength: 0)
+                    } else {
+                        TextField("", text: $draft,
+                                  prompt: Text("说点什么…").font(.system(size: 14)).foregroundColor(SugarPalette.placeholder),
+                                  axis: .vertical)
+                            .focused($inputFocused)
+                            .lineLimit(1...5)
+                            .font(.system(size: 15))
+                            .foregroundColor(SugarPalette.ink)
+                            .tint(SugarPalette.heart)
+                            .onChange(of: draft) { value in handleDraftChange(value) }
+                        if (!hasPayload || showMicBesideHeld) && !isGenerating {
+                            Button { recorder.start() } label: {
+                                Image(systemName: "mic")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(night ? Color(red: 0x8A/255, green: 0x8A/255, blue: 0x8A/255) : SugarPalette.heart)
+                                    .frame(width: 28, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 6)
+                .padding(.vertical, 4)
+                .frame(minHeight: 38)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(night ? Color.black : SugarPalette.fieldBorder, lineWidth: 1))
+                .overlay(Capsule().stroke(Color(red: 190/255, green: 100/255, blue: 140/255, opacity: 0.25), lineWidth: 3)
+                    .blur(radius: 1.5).offset(y: 1.5).mask(Capsule()))
+                .contentShape(Capsule())
+                .onTapGesture { if !recorder.isRecording { inputFocused = true } }
+                Button {
+                    if hasPayload || isGenerating || recorder.isRecording { performDynamicComposerAction() }
+                } label: {
+                    SugarPillLabel(text: (isGenerating || recorder.isRecording) ? "停下" : "发送",
+                                   gloss: gloss, height: 38, fontSize: 14)
+                        .overlay(alignment: .topTrailing) {
+                            if store.heldCount > 0 {
+                                Text("\(store.heldCount)")
+                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .foregroundColor(.white)
+                                    .frame(minWidth: 14, minHeight: 14)
+                                    .background(SugarPalette.heart, in: Capsule())
+                                    .offset(x: 3, y: -4)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+            shape.fill(.ultraThinMaterial)
+                .overlay(shape.fill(Color.white.opacity(0.22)))
+                .overlay(shape.strokeBorder(Color.white.opacity(0.88), lineWidth: 1.5))
+                .overlay(shape.stroke(Color(red: 150/255, green: 105/255, blue: 125/255, opacity: 0.16), lineWidth: 1).padding(-0.5))
+                .environment(\.colorScheme, .light)
+        }
+        .padding(.horizontal, 2)
+        .padding(.bottom, 6)
     }
 
     private func holdCurrentDraft() {
@@ -5460,6 +5602,14 @@ struct MessageRow: View {
                     KakaoBubbleView(isUser: isUser, first: kakaoFirstBubble) { bubbleContents }
                 } else if theme.isPaper && !isUser {
                     bubbleContents.padding(.horizontal, 0).padding(.vertical, 2)
+                } else if theme.isSugar {
+                    // 1129 糖玻璃：12:42 那版果冻气泡（换成她给的粉 / 浅灰），九宫格图，形状一点不改
+                    SugarBubble(isUser: isUser) {
+                        VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
+                            bubbleContents
+                            if shouldShowMetaRow { metaRow }
+                        }
+                    }
                 } else if theme.isTreehouse {
                     // 1009 树屋：照她成品——实心，18 圆角、贴边那个角收成 5；他的白泡外面一圈很淡的墨线
                     // 1009 晚 她要的：一串最后那条，时间那一行收进气泡里（左下角，与正文左缘对齐），壁纸太杂放外面看不清。
@@ -8723,7 +8873,8 @@ enum TreehouseBubbleMode {
 /// #3518 起分白天 / 黑夜，跟全屋那个按钮走（树屋 themeName 也跟着在 treehouse / treehouse-dark 之间翻）。
 /// fog＝底色，ink＝字和线，white＝他的泡 / 图的纸边 / 思绪底，dark＝她的泡
 enum TreehouseInk {
-    static var night: Bool { AlcoveAppearance.isDark }
+    // 1129 糖玻璃也挂在树屋骨架上，但玻璃里面白天黑夜一个样（黑夜只换按钮），所以那几行字永远按白天的墨色
+    static var night: Bool { AlcoveAppearance.isDark && !AlcoveAppearance.sugarActive }
     static var fog: Color { night ? Color(red: 0x1B/255, green: 0x1C/255, blue: 0x20/255) : Color(red: 0xEF/255, green: 0xEF/255, blue: 0xED/255) }
     static var ink: Color { night ? Color(red: 0xE9/255, green: 0xE8/255, blue: 0xE4/255) : Color(red: 0x14/255, green: 0x14/255, blue: 0x14/255) }
     static var blue: Color { night ? Color(red: 0x3A/255, green: 0x55/255, blue: 0xFF/255) : Color(red: 0x0B/255, green: 0x1B/255, blue: 0xFF/255) }
@@ -8788,6 +8939,7 @@ private struct TreehouseProgressStroke: Shape {
 
 struct TreehouseContextLine: View {
     let room: String
+    var sugar: Bool = false   // 1129 糖玻璃：换成粉白条纹小胶囊进度条＋「145k / 1m」
     @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""   // #3518 白天 / 黑夜一翻就重画
     @State private var ratio: Double = 0
     // 1009 晚 她要的：线最右边写「230k/1m」，手写花体
@@ -8811,6 +8963,25 @@ struct TreehouseContextLine: View {
 
     var body: some View {
         let _ = houseAppearance
+        if sugar {
+            SugarContextBar(ratio: ratio,
+                            text: window > 0 ? "\(short(used)) / \(short(window))" : "",
+                            gloss: AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.pink)
+                .task(id: room) {
+                    while !Task.isCancelled {
+                        await load()
+                        try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .alcoveApiContextChanged)) { _ in
+                    Task { await load() }
+                }
+        } else {
+            treehouseBody
+        }
+    }
+
+    private var treehouseBody: some View {
         HStack(alignment: .center, spacing: 9) {
             line
             if !tokenText.isEmpty {

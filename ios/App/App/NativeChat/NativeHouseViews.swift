@@ -1610,6 +1610,12 @@ private struct NativeSettingsView: View {
                             Color(red: 0xF2/255, green: 0xB8/255, blue: 0xC8/255),
                             Color(red: 0x2A/255, green: 0x2B/255, blue: 0x33/255)
                         ])
+                        // 1129 她定的第五个：糖玻璃（外圈壁纸＋中间磨砂玻璃、亮面糖果按钮、果冻气泡），名字是她让我起的
+                        familyChoice("糖玻璃", "Sugar", "sugar", [
+                            Color(red: 0xFA/255, green: 0x8B/255, blue: 0xBB/255),
+                            Color(red: 0xFF/255, green: 0xE6/255, blue: 0xF1/255),
+                            Color(red: 0xE6/255, green: 0xE6/255, blue: 0xE8/255)
+                        ])
                     }
                     if themeFamily == "kakao" {
                         KakaoPackPicker(theme: theme)

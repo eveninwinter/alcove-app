@@ -40,6 +40,7 @@ final class ChatWallpaperStore: ObservableObject {
         case "kakao": return "chatwall_kakao.jpg"
         case "treehouse": return "chatwall_treehouse.jpg"
         case "treehouse-dark": return "chatwall_treehouse_dark.jpg"   // #3518 黑夜单独一格，她自己换的壁纸白天黑夜各管各的
+        case "sugar", "sugar-dark": return "chatwall_sugar.jpg"         // 1129 糖玻璃：按月亮壁纸不变，白天黑夜共用一张
         default: return "chatwall_haven.jpg"
         }
     }
@@ -79,6 +80,13 @@ final class ChatWallpaperStore: ObservableObject {
             } else {
                 let c = KakaoPackStore.shared.wallColor ?? Color(red: 0xB2/255, green: 0xC7/255, blue: 0xD9/255)
                 descriptor = ChatWallpaperDescriptor(source: .gradient([c, c]))
+            }
+        } else if theme.isSugar {
+            // 1129 糖玻璃：默认是她给的粉波点壁纸（/root/workroom/wallpapers/pink-dots-1129.jpg）
+            if thBlur > 0, let image = UIImage(named: "SugarWallDots") {
+                applyBlurred(image, points: thBlur, key: key)
+            } else {
+                descriptor = ChatWallpaperDescriptor(source: .asset("SugarWallDots"))
             }
         } else if theme.isTreehouse {
             // 1009 树屋：她成品里那层字符画树 + 蓝蝴蝶 + 颗粒，原样渲成一张图；设置里换壁纸照样能盖掉
@@ -339,6 +347,8 @@ enum WallSchemes {
             return (globalLookKeys + [MessagesPalette.glassKey] + glassLookKeys,
                     ["msgColor." + (dark ? "night." : "day."), "msgColorGlass." + (dark ? "night." : "day."),
                      "frostTint." + (dark ? "night." : "day.")])
+        case "sugar":
+            return (globalLookKeys, [])   // 1129 糖玻璃：气泡是定死的图（她：「气泡不许动了」），只存壁纸那些通用项
         case "kakao":
             return (globalLookKeys + [KakaoPackStore.selectedKey, KakaoPackStore.usePackAvatarKey,
                                       KakaoPackStore.showAvatarKey, KakaoSendButton.key], [])
