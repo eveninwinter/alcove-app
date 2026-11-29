@@ -10182,6 +10182,12 @@ enum ChatPhotoLayout {
     }
 
     static func rows(aspects raw: [CGFloat], width: CGFloat = groupWidth, maxHeight: CGFloat = groupMaxHeight) -> [[Cell]] {
+        // 1129 她：「陈璟发的单张图那么大」——他正文里 img() 贴的一张图走的是这个多图格子，按 72%/300 排了。
+        // 只有一张就照单张的规矩（宽 ≤ 屏宽 55%、高 ≤ 210，1128 #6306 她定的），四个角都是外圆角
+        if raw.count == 1 {
+            let s = singleSize(raw[0])
+            return [[Cell(index: 0, size: s, tl: outerRadius, tr: outerRadius, bl: outerRadius, br: outerRadius)]]
+        }
         let a = raw.map { max(0.2, min(5, $0)) }
         let p = plan(a, width: width)
         var segs: [(start: Int, k: Int, s: CGFloat)] = []
