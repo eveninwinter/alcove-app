@@ -759,6 +759,9 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
         safeModeIfLastLaunchStuck()
         shared.startWatchdog()
         if probing { startProbe() }
+        // 1130 #6497 她：「你昨天也说新包有报告结果根本没有」——每次开 App 先报一声「我开了」，
+        // 这条到没到，当场就能看出报告这条路通不通，不用等卡住了才知道
+        shared.q.async { shared.send(["kind": "launch", "probing": probing]) }
         MXMetricManager.shared.add(shared)
         shared.uploadPast()
     }
