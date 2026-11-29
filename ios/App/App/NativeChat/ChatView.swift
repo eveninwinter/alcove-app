@@ -4563,6 +4563,8 @@ struct SelectableMessageText: UIViewRepresentable {
     let onCopyTurn: () -> Void
     /// 0924 Kakao 主题的字体（PostScript 名）：nil = 系统字
     var fontName: String? = nil
+    /// 1129 #6481 气泡字粗细（设置·字体里「系统细 / 系统 / 系统粗」），只在用系统字时管用
+    var weight: UIFont.Weight = .regular
     /// 0925 她的气泡才传：长按菜单里多一个「编辑」
     var onEdit: (() -> Void)? = nil
     /// 0925 工作室非 Kakao 的气泡是系统衬线字（New York）；没指定字体时用它
@@ -4630,14 +4632,14 @@ struct SelectableMessageText: UIViewRepresentable {
         // 同一份渲染直接跳过；用户正在选字时，即使主题恰好变化也先让她选完。
         view.textContainer.maximumNumberOfLines = maximumNumberOfLines
         view.textContainer.lineBreakMode = maximumNumberOfLines > 0 ? .byTruncatingTail : .byWordWrapping
-        let renderedKey = "\(text)\u{1f}\(fontSize)\u{1f}\(lineSpacing)\u{1f}\(color.description)\u{1f}\(maximumNumberOfLines)\u{1f}\(fontName ?? "")\u{1f}\(serif)"
+        let renderedKey = "\(text)\u{1f}\(fontSize)\u{1f}\(lineSpacing)\u{1f}\(color.description)\u{1f}\(maximumNumberOfLines)\u{1f}\(fontName ?? "")\u{1f}\(serif)\u{1f}\(weight.rawValue)"
         guard context.coordinator.renderedKey != renderedKey else { return }
         guard view.selectedRange.length == 0 else { return }
         let source = alcoveMarkdown(text)
         let rendered = NSMutableAttributedString(attributedString: NSAttributedString(source))
         let all = NSRange(location: 0, length: rendered.length)
         rendered.addAttribute(.foregroundColor, value: color, range: all)
-        let systemFont = UIFont.systemFont(ofSize: fontSize)
+        let systemFont = UIFont.systemFont(ofSize: fontSize, weight: weight)
         let plainFont = serif
             ? (systemFont.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: fontSize) } ?? systemFont)
             : systemFont
@@ -4769,6 +4771,7 @@ struct MessageRow: View {
     @AppStorage("chatBubbleGap") private var chatBubbleGap = 6.0
     /// 1016 #4002 她要的「气泡上下高度」：文字气泡上下内边距在各主题原来那个数上加减（Sanctus 9、信息/纸页 10），0＝原样
     @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
+    @AppStorage(BubbleTextWeight.key) private var bubbleTextWeight = "regular"   // 1129 #6481 气泡字粗细
     @AppStorage(MessagesPalette.stampKey) private var paletteStamp = 0.0   // 1011 #3661 思绪框颜色在调色盘里一改就重画
     @AppStorage(KakaoPackStore.showAvatarKey) private var kakaoShowAvatar = true   // 0924 她要的：Kakao 下他的消息带不带头像
     @State private var openedToolDetail: ActivityItem? = nil
@@ -5733,7 +5736,8 @@ struct MessageRow: View {
                                   : (msg.asleepAtSend ? theme.textDim : (theme.textAI ?? theme.text)),
                     lineSpacing: theme.isPaper ? 7 : 5,
                     playKey: msg.ts,
-                    fontName: KakaoPackStore.shared.fontName   // 0924 她定的：字体全局，哪个主题都吃
+                    fontName: KakaoPackStore.shared.fontName,   // 0924 她定的：字体全局，哪个主题都吃
+                    weight: BubbleTextWeight.fontWeight(bubbleTextWeight)
                 )
             } else {
             SelectableMessageText(
@@ -5750,6 +5754,7 @@ struct MessageRow: View {
                         ? msg.displayText : wholeTurnText
                 },
                 fontName: KakaoPackStore.shared.fontName,
+                weight: BubbleTextWeight.uiWeight(BubbleTextWeight.fontWeight(bubbleTextWeight)),
                 onEdit: isUser ? onEdit : nil,
                 selectionEnabled: textSelectable || onReactLongPress == nil,
                 selectAllOnEnable: textSelectable,

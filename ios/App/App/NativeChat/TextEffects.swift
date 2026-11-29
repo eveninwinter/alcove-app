@@ -135,6 +135,8 @@ struct EffectText: View {
     var playKey: String? = nil
     /// 0924 Kakao 主题的字体：nil = 系统字
     var fontName: String? = nil
+    /// 1129 #6481 气泡字粗细（只在用系统字时管用）
+    var weight: Font.Weight = .regular
     static var played = Set<String>()
 
     static let playDuration: TimeInterval = 3.2
@@ -152,7 +154,7 @@ struct EffectText: View {
                         ForEach(tokens) { tok in
                             EffectToken(token: tok, fontSize: fontSize, color: color,
                                         start: loop ? Date(timeIntervalSinceReferenceDate: 0) : playStart, loop: loop,
-                                        fontName: fontName)
+                                        fontName: fontName, baseWeight: weight)
                         }
                     }
                 }
@@ -203,6 +205,7 @@ private struct EffectToken: View {
     let start: Date?        // nil = 停着不动
     let loop: Bool
     var fontName: String? = nil
+    var baseWeight: Font.Weight = .regular
 
     private var baseSize: CGFloat { fontSize }   // 放大缩小都按普通字排版，动的时候整段缩放，停下回到普通大小
 
@@ -223,12 +226,12 @@ private struct EffectToken: View {
 
     /// 不动的时候就是普通字
     private var restingText: some View {
-        styled(weight: .regular).foregroundColor(color)
+        styled(weight: baseWeight).foregroundColor(color)
     }
 
     private var uiFont: UIFont {
         fontName.flatMap { UIFont(name: $0, size: baseSize) }
-            ?? UIFont.systemFont(ofSize: baseSize, weight: token.effects.contains(.bold) ? .bold : .regular)
+            ?? UIFont.systemFont(ofSize: baseSize, weight: token.effects.contains(.bold) ? .bold : BubbleTextWeight.uiWeight(baseWeight))
     }
 
     var body: some View {

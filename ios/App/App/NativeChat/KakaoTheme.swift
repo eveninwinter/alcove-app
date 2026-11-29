@@ -745,7 +745,10 @@ struct ChatFontPicker: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    fontChip(id: "", label: "系统", font: .system(size: 13))
+                    // 1129 #6481/#6482 她：「把苹果粗体也加进去」「只是气泡内的文字」——系统字分细 / 常规 / 粗三颗，只管气泡里的正文
+                    systemChip("light", label: "系统细", weight: .light)
+                    systemChip("regular", label: "系统", weight: .regular)
+                    systemChip("bold", label: "系统粗", weight: .semibold)
                     ForEach(store.fonts.filter { $0.hidden != true }) { f in
                         fontChip(id: f.id, label: f.name,
                                  font: store.registeredName(f.id).map { Font.custom($0, fixedSize: 13) } ?? .system(size: 13))
@@ -754,6 +757,23 @@ struct ChatFontPicker: View {
             }
         }
         .onAppear { if store.fonts.isEmpty { store.refresh() } }
+    }
+
+    @AppStorage(BubbleTextWeight.key) private var weightRaw = "regular"
+
+    private func systemChip(_ raw: String, label: String, weight: Font.Weight) -> some View {
+        let on = store.selectedFontID.isEmpty && weightRaw == raw
+        return Button {
+            store.selectFont("")
+            weightRaw = raw
+        } label: {
+            Text(label).font(.system(size: 13, weight: weight)).foregroundColor(on ? theme.text : theme.textDim)
+                .padding(.horizontal, 13).padding(.vertical, 8)
+                .background(on ? theme.fyAccent.opacity(0.18) : theme.fyCardSub, in: Capsule())
+                .overlay(Capsule().stroke(on ? theme.fyAccent : theme.fyBorder, lineWidth: on ? 1.4 : 0.8))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func fontChip(id: String, label: String, font: Font) -> some View {
@@ -767,6 +787,18 @@ struct ChatFontPicker: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// 1129 #6481 气泡里正文的粗细（只在系统字时管用；选了别的字体就照那款字）。细＝苹方细体、粗＝苹方中粗
+enum BubbleTextWeight {
+    static let key = "bubbleTextWeight"
+    static func fontWeight(_ raw: String) -> Font.Weight {
+        switch raw { case "light": return .light; case "bold": return .semibold; default: return .regular }
+    }
+    static func uiWeight(_ w: Font.Weight) -> UIFont.Weight {
+        switch w { case .light: return .light; case .semibold: return .semibold; case .bold: return .bold; default: return .regular }
+    }
+    static var current: Font.Weight { fontWeight(UserDefaults.standard.string(forKey: key) ?? "regular") }
 }
 
 /// 0924 她要的：思绪里的字用衬线宋体的斜体。宋体用架子上打包进 App 的「霞鹜新致宋」（LXGWNeoZhiSong），

@@ -181,6 +181,7 @@ struct GroupChatView: View {
     @AppStorage(GroupLook.stampKey) private var lookStamp = 0.0
     @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0
     @AppStorage("wallStamp") private var wallStamp = 0.0
+    @AppStorage(BubbleTextWeight.key) private var textWeight = "regular"
     @State private var draft = ""
     @State private var renaming = false
     @State private var nameDraft = ""
@@ -357,7 +358,8 @@ struct GroupChatView: View {
         return SugarBubble(isUser: user, tint: GroupLook.tint(r.who), padV: BubblePadV.apply(7, bubblePadV),
                            fontSize: CGFloat(chatFontSize)) {
             Text(shown)
-                .font(.system(size: CGFloat(chatFontSize)))
+                .font(KakaoPackStore.shared.fontName.map { Font.custom($0, fixedSize: CGFloat(chatFontSize)) }
+                      ?? .system(size: CGFloat(chatFontSize), weight: BubbleTextWeight.fontWeight(textWeight)))
                 .lineSpacing(5)
                 .foregroundColor(SugarPalette.ink)
                 .multilineTextAlignment(.leading)
