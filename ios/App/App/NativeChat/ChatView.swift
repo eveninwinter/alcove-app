@@ -8700,6 +8700,11 @@ struct ChatLookPreview: View {
             ZStack(alignment: .bottom) {
                 ChatWallpaperRenderer(descriptor: wallpaper.descriptor)
                     .measuresFrostedWall($frostedWall)
+                if t.isSugar {
+                    // 1129 她：「预览页应该是壁纸是内框里面磨砂玻璃的，你这样我调节磨砂玻璃模糊程度根本看不出来」——
+                    // 跟聊天页一样：外圈露壁纸，中间一块磨砂玻璃卡（同一个 SugarGlassCard），气泡在卡里
+                    AnyView(SugarGlassCard(radius: 22).padding(10))
+                }
                 VStack(alignment: .leading, spacing: CGFloat(bubbleGap)) {
                     if t.isKakao {
                         KakaoDateDivider(date: Date())
@@ -8729,8 +8734,8 @@ struct ChatLookPreview: View {
                             .padding(.top, roleGap)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 14)
+                .padding(.horizontal, t.isSugar ? 22 : 12)
+                .padding(.bottom, t.isSugar ? 22 : 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .coordinateSpace(name: "alcoveChatRoot")
