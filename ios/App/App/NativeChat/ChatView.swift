@@ -2654,7 +2654,7 @@ struct ChatView: View {
                     if hasPayload || isGenerating || recorder.isRecording { performDynamicComposerAction() }
                 } label: {
                     SugarPillLabel(text: (isGenerating || recorder.isRecording) ? "停下" : "发送",
-                                   gloss: gloss, height: 38, fontSize: 14)
+                                   gloss: gloss, height: 38, fontSize: 14, tint: MessagesPalette.thStored(.sendButton))
                         .overlay(alignment: .topTrailing) {
                             if store.heldCount > 0 {
                                 Text("\(store.heldCount)")
@@ -5622,7 +5622,9 @@ struct MessageRow: View {
                     // 1009 #3510 她：「我的时间戳是跟我最右边的文字对齐 陈璟跟最左边对齐」
                     if theme.isSugar {
                         // 1129 糖玻璃：12:42 那版果冻气泡（换成她给的粉 / 浅灰），九宫格图，形状一点不改
-                        AnyView(SugarBubble(isUser: isUser) {
+                        AnyView(SugarBubble(isUser: isUser,
+                                            tint: MessagesPalette.thStored(isUser ? .bubbleUser : .bubbleAI),
+                                            extraV: BubblePadV.apply(9, bubblePadV) - 9) {
                             VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
                                 bubbleContents
                                 if shouldShowMetaRow { metaRow }

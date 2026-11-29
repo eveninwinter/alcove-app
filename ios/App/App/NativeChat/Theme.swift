@@ -163,8 +163,9 @@ struct AlcoveTheme {
         // 1009 #3507 她要的：脚印、时间、思绪那几行跟信息主题一模一样——连她在信息主题里调过的颜色也一起借（白天那份）
         case "treehouse": return MessagesPalette.applyTreehouse(to: .treehouse, dark: false)
         case "treehouse-dark": return MessagesPalette.applyTreehouse(to: .treehouseNight, dark: true)
-        case "sugar": return .sugar
-        case "sugar-dark": return .sugarNight
+        // 1129 #6448 她：「别的主题有的别漏」——气泡颜色那九项糖玻璃也能调，单独存一套（msgColorSugar.*）
+        case "sugar": return MessagesPalette.applyTreehouse(to: .sugar, dark: false)
+        case "sugar-dark": return MessagesPalette.applyTreehouse(to: .sugarNight, dark: false)
         default: return .haven
         }
     }
@@ -354,6 +355,9 @@ struct AlcoveTheme {
         let soft = Color(red: 0x9C/255, green: 0x87/255, blue: 0x92/255)
         t.isSugar = true
         t.sugarBlack = black
+        // 两边气泡的“颜色”＝那对果冻图的身子色（设置里色块显示用、语音条这类不走九宫格图的也用它）
+        t.bubbleUser = Color(red: 0xF5/255, green: 0xD5/255, blue: 0xE7/255)
+        t.bubbleAI = Color(red: 0xEB/255, green: 0xEB/255, blue: 0xEC/255)
         t.textUser = ink
         t.textAI = ink
         t.thought = stamp
@@ -612,12 +616,16 @@ enum MessagesPalette {
     // 跟信息主题分开存，各调各的。#3518 有了黑夜版：白天沿用原来的键（她调过的不丢），黑夜另存一套 msgColorTreehouseNight.*
 
     static func thKey(_ item: Item, dark: Bool = AlcoveAppearance.isDark) -> String {
-        (dark ? "msgColorTreehouseNight." : "msgColorTreehouse.") + item.rawValue
+        // 1129 糖玻璃也走这一套（它挂在树屋骨架上），但单独存、不分白天黑夜（玻璃里面日夜一个样）
+        if AlcoveAppearance.sugarActive { return "msgColorSugar." + item.rawValue }
+        return (dark ? "msgColorTreehouseNight." : "msgColorTreehouse.") + item.rawValue
     }
 
     /// 树屋原本的颜色 = 这一项的默认值
     static func thDefault(_ item: Item, dark: Bool = AlcoveAppearance.isDark) -> Color {
-        let base = dark ? AlcoveTheme.treehouseNight : AlcoveTheme.treehouse
+        let sugar = AlcoveAppearance.sugarActive
+        let base = sugar ? AlcoveTheme.sugar : (dark ? AlcoveTheme.treehouseNight : AlcoveTheme.treehouse)
+        if sugar && item == .thoughtBox { return Color.white.opacity(0.6) }
         switch item {
         case .timestamp: return base.timestamp
         case .thought: return base.textDim
@@ -664,7 +672,7 @@ enum MessagesPalette {
         if let c = thStored(.readTick, dark: dark) { t.readTick = c }
         if let c = thStored(.sendButton, dark: dark) { t.sendButton = c }
         // 玻璃气泡不带底色：她那边原来是「深泡配浅字」，换成玻璃浅字就看不见了，没单独调过就跟正文墨色走
-        if thGlass && thStored(.textUser, dark: dark) == nil { t.textUser = t.text }
+        if thGlass && !theme.isSugar && thStored(.textUser, dark: dark) == nil { t.textUser = t.text }
         return t
     }
 

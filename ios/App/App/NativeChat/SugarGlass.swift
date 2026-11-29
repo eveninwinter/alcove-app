@@ -116,6 +116,7 @@ struct SugarPillLabel: View {
     let gloss: SugarPalette.Gloss
     var height: CGFloat = 32
     var fontSize: CGFloat = 13.5
+    var tint: Color? = nil      // 设置·气泡颜色里的「发送键」，她调过才换色（只换色相，亮面明暗不动）
 
     var body: some View {
         HStack(spacing: 5) {
@@ -128,7 +129,13 @@ struct SugarPillLabel: View {
         .shadow(color: gloss.fgShadow, radius: 0, x: 0, y: -1)
         .padding(.horizontal, 13)
         .frame(height: height)
-        .background(SugarGlossFill(shape: Capsule(), gloss: gloss))
+        .background {
+            if let tint {
+                SugarGlossFill(shape: Capsule(), gloss: gloss).overlay(tint.blendMode(.color)).compositingGroup().clipShape(Capsule())
+            } else {
+                SugarGlossFill(shape: Capsule(), gloss: gloss)
+            }
+        }
         .contentShape(Capsule())
     }
 }
@@ -138,6 +145,10 @@ struct SugarPillLabel: View {
 /// 她：图四边 上 18.5 右 22.5 下 23 左 21.5，字离边 上 8.5 右 20.5 下 13 左 17.5
 struct SugarBubble<Content: View>: View {
     let isUser: Bool
+    /// 设置·气泡颜色里她调过才有：只换色相和饱和度，图的明暗（高光、渐变、边框）原样
+    var tint: Color? = nil
+    /// 设置里「气泡上下留白」滑杆多出来（或少掉）的那点
+    var extraV: CGFloat = 0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -145,13 +156,18 @@ struct SugarBubble<Content: View>: View {
                           : EdgeInsets(top: 18.5, leading: 22.5, bottom: 23, trailing: 21.5)
         let pad = isUser ? EdgeInsets(top: 8.5, leading: 17.5, bottom: 13, trailing: 20.5)
                          : EdgeInsets(top: 8.5, leading: 20.5, bottom: 13, trailing: 17.5)
+        let img = Image(isUser ? "SugarBubbleHer" : "SugarBubbleHim").resizable(capInsets: caps, resizingMode: .stretch)
         content()
             .padding(pad)
+            .padding(.vertical, extraV)
             .frame(minWidth: caps.leading + caps.trailing + 2, minHeight: caps.top + caps.bottom + 2, alignment: .topLeading)
-            .background(
-                Image(isUser ? "SugarBubbleHer" : "SugarBubbleHim")
-                    .resizable(capInsets: caps, resizingMode: .stretch)
-            )
+            .background {
+                if let tint {
+                    img.overlay(tint.blendMode(.color)).compositingGroup().mask(img)
+                } else {
+                    img
+                }
+            }
     }
 }
 

@@ -348,7 +348,8 @@ enum WallSchemes {
                     ["msgColor." + (dark ? "night." : "day."), "msgColorGlass." + (dark ? "night." : "day."),
                      "frostTint." + (dark ? "night." : "day.")])
         case "sugar":
-            return (globalLookKeys, [])   // 1129 糖玻璃：气泡是定死的图（她：「气泡不许动了」），只存壁纸那些通用项
+            // 1129 糖玻璃：气泡形状是定死的图；#6448 起颜色九项能调（msgColorSugar.*），跟着方案一起存
+            return (globalLookKeys, ["msgColorSugar."])
         case "kakao":
             return (globalLookKeys + [KakaoPackStore.selectedKey, KakaoPackStore.usePackAvatarKey,
                                       KakaoPackStore.showAvatarKey, KakaoSendButton.key], [])

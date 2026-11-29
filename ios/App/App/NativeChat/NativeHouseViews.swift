@@ -1640,7 +1640,7 @@ private struct NativeSettingsView: View {
                 // 0902 信息主题自己调颜色，只在信息主题下露面
                 // 1009 晚 她：「信息主题不是可以调节一大堆颜色吗，把我们树屋主题也加上那些调节的」——树屋也露出来，
                 // 存的是另一套键（MessagesPalette.th*），两边各调各的
-                if page == .appearance && (themeFamily == "imessage" || themeFamily == "treehouse") {
+                if page == .appearance && (themeFamily == "imessage" || themeFamily == "treehouse" || themeFamily == "sugar") {
                     section("气泡颜色") {
                         BubbleAppearanceSettingsView(part: .colors)
                     }
@@ -2416,12 +2416,15 @@ private struct BubbleAppearanceSettingsView: View {
             }
         case .colors:
             VStack(spacing: 12) {
-                if chatTheme.isTreehouse { treehouseGlassPicker; treehouseBubbleModePicker } else { bubbleStylePicker }
+                if chatTheme.isSugar { EmptyView() }   // 1129 糖玻璃的气泡是定好的果冻图，没有玻璃 / 整泡那些选项，只调颜色
+                else if chatTheme.isTreehouse { treehouseGlassPicker; treehouseBubbleModePicker } else { bubbleStylePicker }
                 ForEach(paletteItems) { item in colorRow(item) }
-                            frostTintRows
+                if !chatTheme.isSugar { frostTintRows }
                 swapSidesButton
             }
-            Text(chatTheme.isTreehouse
+            Text(chatTheme.isSugar
+                 ? "糖玻璃的颜色单独存一套，白天黑夜一样（按月亮只换按钮）；气泡换色只换颜色，形状、高光、边框的明暗不动；每项的默认只恢复该项。"
+                 : chatTheme.isTreehouse
                  ? "Sanctus 的气泡与颜色跟信息主题分开存；白天、黑夜各一套，跟全屋的日夜开关走；每项的默认只恢复该项。"
                  : "预设一点就换；「自定义」里有色轮和吸管，可以直接从壁纸上吸颜色；每项的「默认」只回这一项。夜里、白天各存一套，跟全屋的日夜开关走；普通、玻璃也各一套。现在调的是\(bubbleGlass ? "玻璃" : "普通")·\(chatTheme.isDark ? "夜里" : "白天")这套")
                 .font(.system(size: 10))
