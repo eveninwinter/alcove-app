@@ -5972,8 +5972,10 @@ struct MessageRow: View {
                     let what = item.desc.isEmpty ? item.content : item.desc
                     if !what.isEmpty { commandDetailSection("这一步", text: what, isError: false) }
                     // 1128 #6356 她：他看了图却没发出来——看的是图就直接显示在这里（后台压成小 JPEG 给）
-                    if let imgPath = Self.readImagePath(item) {
-                        CachedPhaseImage(url: AlcoveAPI.readImageURL(imgPath)) { phase in
+                    // 1129 #6360 截屏也要看得见：后台存了图就用存的那张（原文件删了也在），没存再按 Read 的路径去拿
+                    if let imgURL = !item.image.isEmpty ? AlcoveAPI.attachmentURL(item.image)
+                        : Self.readImagePath(item).map(AlcoveAPI.readImageURL) {
+                        CachedPhaseImage(url: imgURL) { phase in
                             switch phase {
                             case .success(let image): image.resizable().scaledToFit()
                             case .failure: Color(.tertiarySystemFill).frame(height: 120)

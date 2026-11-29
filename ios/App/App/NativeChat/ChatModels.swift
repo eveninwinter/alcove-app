@@ -765,6 +765,8 @@ struct ActivityItem: Identifiable, Equatable {
     let command: String
     let output: String
     let isError: Bool
+    /// 1129 #6360 截屏、看图那一步后台存下来的图（/attachments/tool-xxx.jpg），没有就是空
+    let image: String
 
     init?(json: [String: Any]) {
         guard let k = json["kind"] as? String,
@@ -777,6 +779,7 @@ struct ActivityItem: Identifiable, Equatable {
         self.command = (json["command"] as? String) ?? ""
         self.output = (json["output"] as? String) ?? ""
         self.isError = (json["is_error"] as? Bool) ?? false
+        self.image = (json["image"] as? String) ?? ""
         // 思绪保留原有段落；只有工具等摘要需要压成单行。
         let cleaned = c
             .replacingOccurrences(of: "**", with: "")
