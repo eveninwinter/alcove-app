@@ -962,7 +962,8 @@ private struct NativeSettingsView: View {
     @AppStorage("alcoveTheme") private var themeName = "haven"
     @AppStorage("wallStamp") private var wallStamp = 0.0
     @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0   // 1010 #3584 壁纸模糊
-    @AppStorage(SugarCardFog.key) private var sugarCardFog = SugarCardFog.standard   // 1129 #6465 糖玻璃玻璃卡磨砂
+    @AppStorage(SugarCardFog.dayKey) private var sugarCardFogDay = SugarCardFog.standard     // 1129 #6465 糖玻璃玻璃卡磨砂
+    @AppStorage(SugarCardFog.nightKey) private var sugarCardFogNight = SugarCardFog.standard // #6483 白天黑夜各一档
     @State private var aiPhoto: PhotosPickerItem?
     @State private var userPhoto: PhotosPickerItem?
     @State private var wallPhoto: PhotosPickerItem?
@@ -1672,7 +1673,7 @@ private struct NativeSettingsView: View {
                         HStack(spacing: 9) {
                             Text("玻璃磨砂").font(.system(size: 13))
                             Text("透").font(.system(size: 10)).foregroundColor(theme.textDim)
-                            Slider(value: $sugarCardFog, in: 0...1)
+                            Slider(value: AlcoveAppearance.isDark(themeName) ? $sugarCardFogNight : $sugarCardFogDay, in: 0...1)
                             Text("雾").font(.system(size: 10)).foregroundColor(theme.textDim)
                         }
                         .padding(.top, 4)

@@ -40,12 +40,30 @@ final class ChatWallpaperStore: ObservableObject {
         case "kakao": return "chatwall_kakao.jpg"
         case "treehouse": return "chatwall_treehouse.jpg"
         case "treehouse-dark": return "chatwall_treehouse_dark.jpg"   // #3518 黑夜单独一格，她自己换的壁纸白天黑夜各管各的
-        case "sugar", "sugar-dark": return "chatwall_sugar.jpg"         // 1129 糖玻璃：按月亮壁纸不变，白天黑夜共用一张
+        case "sugar": return "chatwall_sugar.jpg"
+        case "sugar-dark": return "chatwall_sugar_dark.jpg"   // 1129 她黑夜换深色壁纸：白天黑夜各管各的（跟树屋 #3518 一样）；黑夜没换过就借白天那张
         default: return "chatwall_haven.jpg"
         }
     }
 
+    /// 1129 #6483 糖玻璃壁纸拆成白天黑夜两张：原来共用的那张是她在黑夜换的深色图（白天那张被它盖了），
+    /// 搬去黑夜那格，白天回到默认粉波点（她存过的壁纸方案还在，点一下就回来）。只做一次
+    private static let sugarWallSplitOnce: Bool = {
+        let d = UserDefaults.standard, flag = "sugarWallSplit1129"
+        guard !d.bool(forKey: flag) else { return true }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let day = docs.appendingPathComponent(fileName(for: "sugar"))
+        let night = docs.appendingPathComponent(fileName(for: "sugar-dark"))
+        let fm = FileManager.default
+        if fm.fileExists(atPath: day.path), !fm.fileExists(atPath: night.path) {
+            if (try? fm.moveItem(at: day, to: night)) == nil { try? fm.copyItem(at: day, to: night) }
+        }
+        d.set(true, forKey: flag)
+        return true
+    }()
+
     func refresh(themeName: String, theme: AlcoveTheme, wallStamp: Double) {
+        _ = Self.sugarWallSplitOnce
         let fileName = Self.fileName(for: themeName)
         // 1010 #3566：壁纸模糊度（设置里的滑杆）。糊在图上，不糊在视图上——玻璃气泡借的是同一张图，得一起糊
         // 1010 #3584 她：「模糊壁纸程度调节我希望所有主题都可以」——每一族主题各存各的值
@@ -81,6 +99,11 @@ final class ChatWallpaperStore: ObservableObject {
                 let c = KakaoPackStore.shared.wallColor ?? Color(red: 0xB2/255, green: 0xC7/255, blue: 0xD9/255)
                 descriptor = ChatWallpaperDescriptor(source: .gradient([c, c]))
             }
+        } else if theme.isSugar, let day = UIImage(contentsOfFile: url.deletingLastPathComponent()
+                    .appendingPathComponent(Self.fileName(for: "sugar")).path) {
+            // 1129 糖玻璃黑夜还没单独换过壁纸：先借白天那张
+            if thBlur > 0 { applyBlurred(day, points: thBlur, key: key) }
+            else { descriptor = ChatWallpaperDescriptor(source: .image(day)) }
         } else if theme.isSugar {
             // 1129 糖玻璃：默认是她给的粉波点壁纸（/root/workroom/wallpapers/pink-dots-1129.jpg）
             if thBlur > 0, let image = UIImage(named: "SugarWallDots") {
@@ -125,9 +148,16 @@ extension ChatWallpaperStore {
 enum TreehouseWallBlur {   // 名字是树屋时候起的；1010 #3584 起所有主题都用
     static let legacyKey = "treehouseWallBlur"    // 树屋那一格的老位置（迁移用）
     static let stampKey = "wallBlurStamp"         // 任何一族的值一变就换这个，聊天页 / 预览盯它重糊
-    static func key(for themeName: String) -> String { "wallBlur." + AlcoveAppearance.family(of: themeName) }
+    /// 1129 #6483 她：「黑夜和白天永远是两套预设，所有的调节都要分开」——黑夜那档另存一格（.night）。
+    /// 黑夜那格还没调过的，先接着用原来那格的数（原来白天黑夜共用的就是它），看着不跳；一调就各管各的
+    static func key(for themeName: String) -> String {
+        dayKey(themeName) + (AlcoveAppearance.isDark(themeName) ? ".night" : "")
+    }
+    private static func dayKey(_ themeName: String) -> String { "wallBlur." + AlcoveAppearance.family(of: themeName) }
     static func value(for themeName: String) -> Double {
-        let d = UserDefaults.standard, k = key(for: themeName)
+        let d = UserDefaults.standard
+        var k = key(for: themeName)
+        if d.object(forKey: k) == nil { k = dayKey(themeName) }
         let raw = (d.object(forKey: k) == nil && AlcoveAppearance.family(of: themeName) == "treehouse")
             ? d.double(forKey: legacyKey) : d.double(forKey: k)
         return max(0, min(12, raw))
@@ -348,8 +378,8 @@ enum WallSchemes {
                     ["msgColor." + (dark ? "night." : "day."), "msgColorGlass." + (dark ? "night." : "day."),
                      "frostTint." + (dark ? "night." : "day.")])
         case "sugar":
-            // 1129 糖玻璃：#6448 起颜色九项能调（msgColorSugar.*），#6465 玻璃卡磨多糊（SugarCardFog），都跟着方案一起存
-            return (globalLookKeys + [SugarCardFog.key], ["msgColorSugar."])
+            // 1129 糖玻璃：#6448 起颜色九项能调，#6465 玻璃卡磨多糊，都跟着方案一起存；#6483 起白天黑夜各一套
+            return (globalLookKeys + [SugarCardFog.key(dark: dark)], [dark ? "msgColorSugarNight." : "msgColorSugar."])
         case "kakao":
             return (globalLookKeys + [KakaoPackStore.selectedKey, KakaoPackStore.usePackAvatarKey,
                                       KakaoPackStore.showAvatarKey, KakaoSendButton.key], [])

@@ -29,9 +29,12 @@ enum SugarPalette {
 
     static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? black : pink }
 
-    /// 玻璃里的字：名字 / 心跳 #5B4A55，模型那行 #9C8792，时间那行 #7D6170，输入框占位 #C0A8B4
-    static let name = hex(0x5B4A55)
-    static let soft = hex(0x9C8792)
+    /// 压在壁纸 / 玻璃上的字：名字 / 心跳 #5B4A55，模型那行 #9C8792；黑夜跟全屋按钮换成浅色（深色壁纸上看得清）
+    static var name: Color { AlcoveAppearance.isDark ? hex(0xF4EEF2) : hex(0x5B4A55) }
+    static var soft: Color { AlcoveAppearance.isDark ? hex(0xCDBFC8) : hex(0x9C8792) }
+    /// 白色输入框里面的淡字（白天黑夜输入框都是白的，所以不变）
+    static let fieldSoft = hex(0x9C8792)
+    /// 时间那行 #7D6170，输入框占位 #C0A8B4
     static let stamp = hex(0x7D6170)
     static let placeholder = hex(0xC0A8B4)
     static let ink = hex(0x3E343A)
@@ -274,10 +277,14 @@ struct SugarBubbleBack: View {
 /// 不投影子，边上一道细亮白线、外面一圈极淡的粉灰、里面一圈淡亮
 struct SugarGlassCard: View {
     var radius: CGFloat = 30
-    @AppStorage(SugarCardFog.key) private var fog = SugarCardFog.standard
+    @AppStorage(SugarCardFog.dayKey) private var dayFog = SugarCardFog.standard
+    @AppStorage(SugarCardFog.nightKey) private var nightFog = SugarCardFog.standard
+    @AppStorage(AlcoveAppearance.themeKey) private var themeName = "haven"   // 按月亮时重画
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let _ = themeName
+        let fog = AlcoveAppearance.isDark ? nightFog : dayFog
         FrostedWallLens(fog: min(1, max(0, fog)), night: false)
             .clipShape(shape)
             .overlay(shape.inset(by: 1.5).stroke(Color.white.opacity(0.22), lineWidth: 1))
@@ -291,8 +298,10 @@ struct SugarGlassCard: View {
 /// 玻璃卡 / 底栏磨多糊（设置·外观，糖玻璃才有）。跟外面壁纸的模糊分开调（她 #6465「里面外面都要可以调节 分开调」）。
 /// 0 ≈ 糊 3 点、1 ≈ 糊 37 点（FrostedWallLens 的刻度）；默认 0.235 ≈ 糊 11 点，就是她点头的预览那档
 enum SugarCardFog {
-    static let key = "sugarCardFog"
+    static let dayKey = "sugarCardFog"
+    static let nightKey = "sugarCardFog.night"   // 1129 #6483 白天黑夜各一档
     static let standard = 0.235
+    static func key(dark: Bool = AlcoveAppearance.isDark) -> String { dark ? nightKey : dayKey }
 }
 
 /// 时间那一行的字：1129 #6464 她：「数字改正常，英文圆润可爱一点」——Fredoka（静态 Medium，打包在 App 里，PostScript 名 Fredoka-Medium）

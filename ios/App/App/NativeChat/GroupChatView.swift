@@ -88,7 +88,8 @@ enum GroupLook {
     static let names = ["ji": "陈霁", "jing": "陈璟", "yu": "隅"]
     static let stampKey = "groupLookStamp"
     static func avatarKey(_ who: String) -> String { "groupAvatar." + who }
-    static func bubbleKey(_ who: String) -> String { "groupBubble." + who }
+    /// 1129 #6483 白天黑夜各一套
+    static func bubbleKey(_ who: String) -> String { "groupBubble." + (AlcoveAppearance.isDark ? "night." : "") + who }
 
     /// 隅没调过也给一点淡蓝，跟陈璟的灰分开
     static let yuDefault = Color(red: 0xB7/255, green: 0xCF/255, blue: 0xEA/255)
@@ -150,13 +151,16 @@ final class GroupWallStore: ObservableObject {
     private var loadedKey = ""
 
     func refresh(stamp: Double) {
-        let blur = TreehouseWallBlur.value(for: "sugar")
-        let key = "\(stamp)|\(blur)"
+        let blur = TreehouseWallBlur.value(for: AlcoveAppearance.isDark ? "sugar-dark" : "sugar")
+        let key = "\(stamp)|\(blur)|\(AlcoveAppearance.isDark)"
         guard key != loadedKey else { return }
         loadedKey = key
-        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar"))
-        guard let image = UIImage(contentsOfFile: url.path) ?? UIImage(named: "SugarWallDots") else { return }
+        // 白天黑夜各一张（跟主聊天糖玻璃一样）；黑夜没换过就借白天那张，再没有就粉波点
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let night = docs.appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar-dark")).path
+        let day = docs.appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar")).path
+        guard let image = (AlcoveAppearance.isDark ? UIImage(contentsOfFile: night) : nil)
+                ?? UIImage(contentsOfFile: day) ?? UIImage(named: "SugarWallDots") else { return }
         if blur <= 0 {
             descriptor = ChatWallpaperDescriptor(source: .image(image))
             return
@@ -212,13 +216,14 @@ struct GroupChatView: View {
             .environment(\.chatWallpaperViewportSize, root.size)
             .environment(\.frostedWallFrame, frostedWall)
         }
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, AlcoveAppearance.isDark ? .dark : .light)   // 黑夜跟全屋按钮走
         .onAppear {
             wall.refresh(stamp: wallStamp + wallBlurStamp)
             store.start()
         }
         .onChange(of: wallBlurStamp) { _, _ in wall.refresh(stamp: wallStamp + wallBlurStamp) }
         .onChange(of: wallStamp) { _, _ in wall.refresh(stamp: wallStamp + wallBlurStamp) }
+        .onChange(of: themeName) { _, _ in wall.refresh(stamp: wallStamp + wallBlurStamp) }   // 按月亮换白天 / 黑夜那张
         .onDisappear { store.stop() }
         .alert("改群名", isPresented: $renaming) {
             TextField("群名", text: $nameDraft)
@@ -464,12 +469,16 @@ struct GroupSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(GroupLook.stampKey) private var lookStamp = 0.0
     @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0
-    @AppStorage(SugarCardFog.key) private var cardFog = SugarCardFog.standard
+    @AppStorage(SugarCardFog.dayKey) private var cardFogDay = SugarCardFog.standard
+    @AppStorage(SugarCardFog.nightKey) private var cardFogNight = SugarCardFog.standard
+    @AppStorage(AlcoveAppearance.themeKey) private var themeName = "haven"
     @AppStorage("chatFontSize") private var chatFontSize = 14
     @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
     @State private var nameDraft = ""
     @State private var picking: String?
     @State private var photo: PhotosPickerItem?
+
+    private var sugarName: String { _ = themeName; return AlcoveAppearance.isDark ? "sugar-dark" : "sugar" }
 
     var body: some View {
         NavigationStack {
@@ -521,22 +530,22 @@ struct GroupSettingsSheet: View {
                         }
                         .padding(.vertical, 2)
                     }
-                } header: { Text("气泡颜色") } footer: {
-                    Text("只换颜色，气泡的亮面和边不变。")
+                } header: { Text(AlcoveAppearance.isDark ? "气泡颜色 · 黑夜" : "气泡颜色 · 白天") } footer: {
+                    Text("只换颜色，气泡的亮面和边不变。白天黑夜各一套。")
                 }
                 Section {
                     HStack(spacing: 9) {
                         Text("壁纸模糊")
-                        Slider(value: Binding(get: { _ = wallBlurStamp; return TreehouseWallBlur.value(for: "sugar") },
-                                              set: { TreehouseWallBlur.set($0, for: "sugar"); WallSchemes.syncActiveBlur("sugar"); wallBlurStamp = Date().timeIntervalSince1970 }),
+                        Slider(value: Binding(get: { _ = wallBlurStamp; return TreehouseWallBlur.value(for: sugarName) },
+                                              set: { TreehouseWallBlur.set($0, for: sugarName); WallSchemes.syncActiveBlur(sugarName); wallBlurStamp = Date().timeIntervalSince1970 }),
                                in: 0...12, step: 1)
                     }
                     HStack(spacing: 9) {
                         Text("玻璃磨砂")
-                        Slider(value: $cardFog, in: 0...1)
+                        Slider(value: AlcoveAppearance.isDark ? $cardFogNight : $cardFogDay, in: 0...1)
                     }
-                } header: { Text("背景") } footer: {
-                    Text("外面的壁纸和中间玻璃分开调，跟主聊天糖玻璃是同一套。换壁纸在设置·外观里换糖玻璃的。")
+                } header: { Text(AlcoveAppearance.isDark ? "背景 · 黑夜" : "背景 · 白天") } footer: {
+                    Text("外面的壁纸和中间玻璃分开调，白天黑夜各一套，跟主聊天糖玻璃是同一套。换壁纸在设置·外观里换糖玻璃的。")
                 }
             }
             .navigationTitle("群聊设置")

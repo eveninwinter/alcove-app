@@ -363,6 +363,15 @@ struct AlcoveTheme {
         t.thought = stamp
         t.timestamp = stamp
         t.divider = soft
+        if black {
+            // 1129 她：「黑夜的主题很多地方没跟上日夜切换」——气泡还是浅的（字照旧 #3E343A），
+            // 但压在玻璃 / 壁纸上的那些字（系统提示、淡字、时间、分隔线）黑夜换浅色，深色壁纸上看得清
+            t.text = Color(red: 0xEE/255, green: 0xE8/255, blue: 0xEC/255)
+            t.textDim = Color(red: 0xC4/255, green: 0xB6/255, blue: 0xBF/255)
+            t.thought = Color(red: 0xD9/255, green: 0xCA/255, blue: 0xD3/255)
+            t.timestamp = Color(red: 0xD9/255, green: 0xCA/255, blue: 0xD3/255)
+            t.divider = Color(red: 0xB8/255, green: 0xA9/255, blue: 0xB2/255)
+        }
         t.sendButton = black ? Color(red: 0x2A/255, green: 0x2A/255, blue: 0x2A/255) : Color(red: 0xFA/255, green: 0x8B/255, blue: 0xBB/255)
         return t
     }
@@ -616,16 +625,35 @@ enum MessagesPalette {
     // 跟信息主题分开存，各调各的。#3518 有了黑夜版：白天沿用原来的键（她调过的不丢），黑夜另存一套 msgColorTreehouseNight.*
 
     static func thKey(_ item: Item, dark: Bool = AlcoveAppearance.isDark) -> String {
-        // 1129 糖玻璃也走这一套（它挂在树屋骨架上），但单独存、不分白天黑夜（玻璃里面日夜一个样）
-        if AlcoveAppearance.sugarActive { return "msgColorSugar." + item.rawValue }
+        // 1129 糖玻璃也走这一套（它挂在树屋骨架上），单独存；#6483 她：「在黑夜调气泡回到白天根本回不去」——白天黑夜各一套
+        if AlcoveAppearance.sugarActive {
+            _ = sugarSplitOnce
+            return (dark ? "msgColorSugarNight." : "msgColorSugar.") + item.rawValue
+        }
         return (dark ? "msgColorTreehouseNight." : "msgColorTreehouse.") + item.rawValue
     }
+
+    /// 1129 #6483 拆开那一下：原来白天黑夜共用的 msgColorSugar.* 是她在黑夜调的（她：「在黑夜调气泡回到白天根本回不去」），
+    /// 搬去黑夜那套，白天回到原样。只做一次
+    private static let sugarSplitOnce: Bool = {
+        let d = UserDefaults.standard, flag = "msgColorSugarSplit1129"
+        guard !d.bool(forKey: flag) else { return true }
+        for item in Item.allCases {
+            let day = "msgColorSugar." + item.rawValue, night = "msgColorSugarNight." + item.rawValue
+            if let v = d.string(forKey: day) {
+                if d.string(forKey: night) == nil { d.set(v, forKey: night) }
+                d.removeObject(forKey: day)
+            }
+        }
+        d.set(true, forKey: flag)
+        return true
+    }()
 
     /// 树屋原本的颜色 = 这一项的默认值
     static func thDefault(_ item: Item, dark: Bool = AlcoveAppearance.isDark) -> Color {
         let sugar = AlcoveAppearance.sugarActive
-        let base = sugar ? AlcoveTheme.sugar : (dark ? AlcoveTheme.treehouseNight : AlcoveTheme.treehouse)
-        if sugar && item == .thoughtBox { return Color.white.opacity(0.6) }
+        let base = sugar ? (dark ? AlcoveTheme.sugarNight : AlcoveTheme.sugar) : (dark ? AlcoveTheme.treehouseNight : AlcoveTheme.treehouse)
+        if sugar && item == .thoughtBox { return dark ? Color.black.opacity(0.28) : Color.white.opacity(0.6) }
         switch item {
         case .timestamp: return base.timestamp
         case .thought: return base.textDim

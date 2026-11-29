@@ -580,11 +580,12 @@ struct ChatView: View {
                 }
                 // 0919：信息主题的「一键到底」挂在这里。这个 overlay 在下面 safeAreaBar 的里面，
                 // 打字框占掉的那块系统会替它让开，按钮永远落在打字框正上方，不压发送键。
-                .overlay(alignment: .bottomTrailing) {
+                .overlay(alignment: theme.isSugar ? .bottom : .bottomTrailing) {
                     if theme.isMessages && farFromTail && store.pendingVoice == nil {
+                        // 1129 #6483 糖玻璃：原来骑在玻璃卡底边上，挪进卡里、底边正中，离卡底边 10（卡离底栏还有 10）
                         tailPill(proxy)
-                            .padding(.trailing, 16)
-                            .padding(.bottom, 12)
+                            .padding(.trailing, theme.isSugar ? 0 : 16)
+                            .padding(.bottom, theme.isSugar ? 20 : 12)
                             .transition(.opacity)
                     }
                 }
@@ -1489,13 +1490,25 @@ struct ChatView: View {
     /// 0917 她要的那颗小椭圆玻璃「一键到底」本体；信息主题挂列表 overlay，其他主题挂 ZStack 浮层
     private func tailPill(_ proxy: ScrollViewProxy) -> some View {
         Button { jumpToTail(proxy) } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(theme.textDim)
-                .frame(width: 46, height: 28)
-                .modifier(TailPillGlassModifier(fallbackTint: theme.glassTint,
-                                                fallbackBorder: theme.glassBorder))
-                .contentShape(Capsule())
+            if theme.isSugar {
+                // 1129 #6483 糖玻璃：跟底栏按钮一套的亮面小胶囊（白天粉、黑夜黑）
+                let gloss = SugarPalette.gloss(theme)
+                AnyView(Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(gloss.fg)
+                    .shadow(color: gloss.fgShadow, radius: 0, x: 0, y: -1)
+                    .frame(width: 44, height: 26)
+                    .background(SugarGlossFill(shape: Capsule(), gloss: gloss))
+                    .contentShape(Capsule()))
+            } else {
+                AnyView(Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(theme.textDim)
+                    .frame(width: 46, height: 28)
+                    .modifier(TailPillGlassModifier(fallbackTint: theme.glassTint,
+                                                    fallbackBorder: theme.glassBorder))
+                    .contentShape(Capsule()))
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("回到最新")
@@ -2623,7 +2636,7 @@ struct ChatView: View {
                     if recorder.isRecording {
                         Button(action: { recorder.cancel() }) {
                             Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(SugarPalette.soft)
+                                .foregroundColor(SugarPalette.fieldSoft)
                                 .frame(width: 24, height: 30).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -2631,7 +2644,7 @@ struct ChatView: View {
                         Text(String(format: "%d:%02d", recorder.seconds / 60, recorder.seconds % 60))
                             .font(.system(size: 15, design: .rounded).monospacedDigit())
                             .foregroundColor(SugarPalette.ink)
-                        Text("录音中… 按发送停下").font(.system(size: 13)).foregroundColor(SugarPalette.soft)
+                        Text("录音中… 按发送停下").font(.system(size: 13)).foregroundColor(SugarPalette.fieldSoft)
                         Spacer(minLength: 0)
                     } else {
                         TextField("", text: $draft,
@@ -8910,8 +8923,9 @@ enum TreehouseBubbleMode {
 /// #3518 起分白天 / 黑夜，跟全屋那个按钮走（树屋 themeName 也跟着在 treehouse / treehouse-dark 之间翻）。
 /// fog＝底色，ink＝字和线，white＝他的泡 / 图的纸边 / 思绪底，dark＝她的泡
 enum TreehouseInk {
-    // 1129 糖玻璃也挂在树屋骨架上，但玻璃里面白天黑夜一个样（黑夜只换按钮），所以那几行字永远按白天的墨色
-    static var night: Bool { AlcoveAppearance.isDark && !AlcoveAppearance.sugarActive }
+    // 1129 糖玻璃也挂在树屋骨架上。原来按「玻璃里面白天黑夜一个样」把墨色钉死在白天，
+    // 她黑夜换了深色壁纸，时间那行、过程线全是深字压深底看不清（她：「黑夜的主题很多地方没跟上日夜切换」）→ 跟全屋按钮走
+    static var night: Bool { AlcoveAppearance.isDark }
     static var fog: Color { night ? Color(red: 0x1B/255, green: 0x1C/255, blue: 0x20/255) : Color(red: 0xEF/255, green: 0xEF/255, blue: 0xED/255) }
     static var ink: Color { night ? Color(red: 0xE9/255, green: 0xE8/255, blue: 0xE4/255) : Color(red: 0x14/255, green: 0x14/255, blue: 0x14/255) }
     static var blue: Color { night ? Color(red: 0x3A/255, green: 0x55/255, blue: 0xFF/255) : Color(red: 0x0B/255, green: 0x1B/255, blue: 0xFF/255) }
@@ -10674,7 +10688,7 @@ private struct EdgeFadeMaskModifier<M: View>: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if sugar {
             content.contentMargins(.horizontal, 14, for: .scrollContent)
-                .environment(\.colorScheme, .light)
+                .environment(\.colorScheme, AlcoveAppearance.isDark ? .dark : .light)   // 1129 黑夜跟全屋按钮走
                 .mask(mask)
         } else if enabled { content.mask(mask) } else { content }
     }
