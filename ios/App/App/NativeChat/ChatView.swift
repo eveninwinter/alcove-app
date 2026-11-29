@@ -1769,7 +1769,8 @@ struct ChatView: View {
             return next.turnID != turnID
         }
         if next.role != cur.role { return true }
-        return next.date.timeIntervalSince(cur.date) > 120
+        // 1129 #6428 她：同一个人连着说、中间没人回，隔 5 分钟以上才算新一轮（冒新头像）；原来是 2 分钟
+        return next.date.timeIntervalSince(cur.date) > 300
     }
 
     /// 1128 #6353 她：「一轮里面的图。就是一批。」同一批的图不再要求挨着——中间隔着他说的话也算，
@@ -1778,7 +1779,7 @@ struct ChatView: View {
         guard index < store.messages.count,
               let key = store.messages[index].photoBatchKey else { return [] }
         let turn = store.messages[index].turnID ?? ""
-        let herRound = store.messages[index].role == "user"
+        let headRole = store.messages[index].role
         var out: [Int] = []
         var i = index
         while i < store.messages.count, i - index < 80 {
@@ -1788,9 +1789,9 @@ struct ChatView: View {
             } else if !turn.isEmpty, let t = m.turnID, !t.isEmpty, t != turn {
                 break
             } else if turn.isEmpty {
-                // 1129 #6425 她的图：后台按“离她上一张不到 3 分钟”给同一组（_chain_user_photo_group），
-                // 中间他自己醒了说的话、她打的字都跳过去，只认同一组的图；他的图照旧只认挨着的
-                if !herRound { break }
+                // 1129 #6428「图片跟着头像走」：没轮次号的（她的、他 curl 的）一轮＝同一个人连着说、中间没人回、隔不到 5 分钟，
+                // 后台 _round_photo_group 给这一轮的图同一组；这里跳过同一个人夹着的字，换了人就是下一轮、停
+                if m.role != headRole { break }
             }
             i += 1
         }
@@ -1818,13 +1819,13 @@ struct ChatView: View {
         guard index > 0, index < store.messages.count,
               let key = store.messages[index].photoBatchKey else { return false }
         let turn = store.messages[index].turnID ?? ""
-        let herRound = store.messages[index].role == "user"
+        let headRole = store.messages[index].role
         var i = index - 1
         while i >= 0, index - i <= 80 {
             let m = store.messages[i]
             if m.photoBatchKey == key { return true }
             if turn.isEmpty {
-                if herRound { i -= 1; continue }   // 1129 #6425 她的图：中间隔着谁的话都跳过去，只认同一组
+                if m.role == headRole { i -= 1; continue }   // 1129 #6428 同一个人这一轮夹着的字跳过去，换了人就停
                 return false
             }
             if let t = m.turnID, !t.isEmpty, t != turn { return false }
