@@ -189,6 +189,9 @@ struct ChatView: View {
                         .tint(theme.textDim)
                 } else {
                     messageList
+                    // 1130 看门：页面真的换成消息列表了才算「画完」（保命开关也认这个）；单放一个透明点，不往 messageList 那串上叠
+                    Color.clear.frame(width: 0, height: 0)
+                        .onAppear { AppDiag.mark("history:rendered（消息列表出现了）") }
                 }
 
                 // 1001：长按贴表情那层挪进来，跟气泡同一套环境（玻璃气泡的折射要认 alcoveChatRoot），浮起来那份才画得一样

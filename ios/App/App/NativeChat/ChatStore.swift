@@ -579,8 +579,7 @@ final class ChatStore: ObservableObject {
             isViewingHistory = false
             loading = false
             connectionError = false
-            AppDiag.mark("history:applied（开始画消息）")
-            DispatchQueue.main.async { AppDiag.mark("history:rendered（消息画完了）") }
+            AppDiag.mark("history:applied（loading 已关，等页面换成消息列表）")
         } catch {
             AppDiag.mark("history:error \(error.localizedDescription)")
             loading = false
