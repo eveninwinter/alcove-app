@@ -1788,8 +1788,9 @@ struct ChatView: View {
             } else if !turn.isEmpty, let t = m.turnID, !t.isEmpty, t != turn {
                 break
             } else if turn.isEmpty {
-                // 1129 她这边没有轮次号：她这一轮（到他开口为止）夹着的字照样跳过，图都收进这批（后台 _chain_user_photo_group 给的同一组）
-                if !(herRound && m.role == "user") { break }
+                // 1129 #6425 她的图：后台按“离她上一张不到 3 分钟”给同一组（_chain_user_photo_group），
+                // 中间他自己醒了说的话、她打的字都跳过去，只认同一组的图；他的图照旧只认挨着的
+                if !herRound { break }
             }
             i += 1
         }
@@ -1823,7 +1824,7 @@ struct ChatView: View {
             let m = store.messages[i]
             if m.photoBatchKey == key { return true }
             if turn.isEmpty {
-                if herRound && m.role == "user" { i -= 1; continue }   // 1129 她这一轮夹着的字跳过去
+                if herRound { i -= 1; continue }   // 1129 #6425 她的图：中间隔着谁的话都跳过去，只认同一组
                 return false
             }
             if let t = m.turnID, !t.isEmpty, t != turn { return false }
