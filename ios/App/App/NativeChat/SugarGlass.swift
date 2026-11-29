@@ -286,6 +286,7 @@ struct SugarGlassCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let _ = themeName
+        let _ = AppDiag.count("玻璃卡重画")
         let fog = min(1, max(0, AlcoveAppearance.isDark ? nightFog : dayFog))
         // 1129 #6485 她：「选了内框全透应该是清晰的，但是还是模糊的」——里面拿没糊过的原图自己糊（不吃外面那层壁纸模糊），
         // 刻度从 0 起：最左＝不糊、不盖白；默认 0.235 ≈ 糊 11 点、白 0.13，跟原来那档一样

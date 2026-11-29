@@ -164,6 +164,7 @@ struct ChatView: View {
 
     var body: some View {
         GeometryReader { root in
+            let _ = AppDiag.count(store.loading ? "聊天页重画·loading=true" : "聊天页重画·loading=false")
             ZStack {
                 // The visible wall and every bubble lens share this same
                 // prepared image and coordinate system.
@@ -187,6 +188,8 @@ struct ChatView: View {
                 if store.loading {
                     ProgressView("回家中…")
                         .tint(theme.textDim)
+                        .onAppear { AppDiag.mark("loading:转圈出现") }
+                        .onDisappear { AppDiag.mark("loading:转圈消失") }
                 } else {
                     messageList
                     // 1130 看门：页面真的换成消息列表了才算「画完」（保命开关也认这个）；单放一个透明点，不往 messageList 那串上叠
@@ -435,6 +438,7 @@ struct ChatView: View {
 
     private var messageList: some View {
         ScrollViewReader { proxy in
+            let _ = AppDiag.count("消息列表重画")
             ZStack(alignment: .bottom) {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: chatBubbleGap) {
@@ -2095,7 +2099,7 @@ struct ChatView: View {
                 if theme.isTreehouse {
                     if theme.isSugar {
                         AnyView(sugarComposerRow
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sugarDockHeight = $0 + 12 })
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { AppDiag.count("底栏量高"); sugarDockHeight = $0 + 12 })
                     } else {
                         AnyView(treehouseComposerRow)
                     }
@@ -9208,6 +9212,7 @@ struct FrostedWallLens: View {
 
     var body: some View {
         GeometryReader { g in
+            let _ = AppDiag.count("毛玻璃重画")
             ZStack(alignment: .topLeading) {
                 if let wall = wallFrame, wall.width > 1, let art = wallArt(wall) {
                     // 1016 #3972 她：「发送的时候就是会闪一下 壁纸和气泡对不上 虽然就一秒」——发出去那一秒列表连着几次
@@ -9300,8 +9305,10 @@ final class FrostedWallCache: ObservableObject {
         if let hit = cache[key] { return hit }
         guard !pending.contains(key) else { return lastForSource[sourceKey] }
         pending.insert(key)
+        AppDiag.count("壁纸重糊·开始")
         Task.detached(priority: .userInitiated) { [weak self] in
             let out = FrostedWallCache.blur(source, radiusPt: Double(radiusPt), wall: wall)
+            AppDiag.count(out == nil ? "壁纸重糊·失败" : "壁纸重糊·完成")
             await MainActor.run {
                 guard let self else { return }
                 self.pending.remove(key)

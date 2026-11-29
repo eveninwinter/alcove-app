@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 import MetricKit   // 1130 #6488 AppDiag 用
 import ImageIO
@@ -757,12 +758,66 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
     static func start() {
         safeModeIfLastLaunchStuck()
         shared.startWatchdog()
+        if probing { startProbe() }
         MXMetricManager.shared.add(shared)
         shared.uploadPast()
     }
 
     private var trail: [String] = []
     private var slowReported = false
+
+    // MARK: 1130 探针（只跑一次）：糖玻璃冷启动卡「回家中」时，主线程活着、记录也到了、消息列表却一直没出来。
+    // 这次不绕路让它卡一次，把「聊天页重画了几次、看到的 loading 是几、画面有没有在出帧、主线程有没有睡过、
+    // 毛玻璃重算了几次、设置写了几次」数清楚报上来，分清是哪一类毛病；12 秒还没出来就当场换天使主题救回来。
+    static let probeDoneKey = "appDiagProbe1130done"
+    static var probing = false
+    private var counts: [String: Int] = [:]
+    private var maxPing: Double = 0
+    private var probeLink: CADisplayLink?
+
+    static func count(_ k: String) {
+        guard probing else { return }
+        shared.q.async { shared.counts[k, default: 0] += 1 }
+    }
+
+    private static func startProbe() {
+        DispatchQueue.main.async {
+            let obs = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue, true, 0) { _, act in
+                AppDiag.count(act == .beforeWaiting ? "runloop.睡前" : "runloop.醒来")
+            }
+            if let obs { CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes) }
+            let link = CADisplayLink(target: ProbeTick.shared, selector: #selector(ProbeTick.frame))
+            link.add(to: .main, forMode: .common)
+            shared.probeLink = link
+        }
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
+            AppDiag.count("设置被写")
+        }
+        for (delay, tag) in [(12.0, "probe12"), (30.0, "probe30")] {
+            shared.q.asyncAfter(deadline: .now() + delay) { shared.sendProbe(tag) }
+        }
+    }
+
+    private func sendProbe(_ tag: String) {
+        let rendered = trail.contains { $0.contains("history:rendered") }
+        let d = UserDefaults.standard
+        let sugarKeys = d.dictionaryRepresentation().keys.filter { $0.hasPrefix("msgColorSugar") }.sorted()
+            .map { k in "\(k)=\(d.object(forKey: k).map { v in "\(v)" } ?? "")" }
+        send(["kind": tag, "rendered": rendered, "counts": counts, "max_ping": round1(maxPing),
+              "trail": trail, "sugar_keys": sugarKeys])
+        // 12 秒还没出来：当场换天使主题（她试过天使主题是好的），出来以后照绕路那套自动换回糖玻璃
+        if tag == "probe12", !rendered {
+            let theme = d.string(forKey: AlcoveAppearance.themeKey) ?? ""
+            if AlcoveAppearance.family(of: theme) == "sugar" {
+                d.set(theme, forKey: Self.sugarDetourKey)
+                DispatchQueue.main.async {
+                    AppDiag.mark("probe:当场换天使主题")
+                    d.set(AlcoveAppearance.isDark(theme) ? "treehouse-dark" : "treehouse", forKey: AlcoveAppearance.themeKey)
+                }
+            }
+        }
+        if tag == "probe30" { DispatchQueue.main.async { self.probeLink?.invalidate(); self.probeLink = nil } }
+    }
 
     static func mark(_ s: String) {
         shared.q.async {
@@ -793,6 +848,13 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
         let theme = d.string(forKey: AlcoveAppearance.themeKey) ?? ""
         // 1130 #6490 糖玻璃冷启动卡在「回家中」的根子还没抓到；她试过「天使主题开门、进来再换糖玻璃」是好的——
         // 那就每次开门都这么绕一下：先换成天使主题开，消息列表出来了（mark rendered）再自动换回糖玻璃。根子修好后删掉这段
+        if AlcoveAppearance.family(of: theme) == "sugar", !d.bool(forKey: probeDoneKey) {
+            // 探针只跑这一次：这回不绕路，让它照原样开，卡住了 12 秒后自己救回来
+            d.set(true, forKey: probeDoneKey)
+            probing = true
+            d.set(false, forKey: launchOKKey)
+            return
+        }
         if AlcoveAppearance.family(of: theme) == "sugar" {
             d.set(theme, forKey: sugarDetourKey)
             d.set(AlcoveAppearance.isDark(theme) ? "treehouse-dark" : "treehouse", forKey: AlcoveAppearance.themeKey)
@@ -825,6 +887,7 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
         }
         if let out = pingOut {
             let stuck = now.timeIntervalSince(out)
+            if stuck > maxPing, stuck < 90 { maxPing = stuck }
             if stuck > 90 { pingOut = nil; reportedThisHang = false; return }   // 多半是退到后台被挂起又回来，不算卡
             if stuck >= 3, !reportedThisHang, reports < 6 {
                 reportedThisHang = true
@@ -904,4 +967,10 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
             return row
         }
     }
+}
+
+/// 探针数帧用（CADisplayLink 要一个 NSObject 当 target）
+final class ProbeTick: NSObject {
+    static let shared = ProbeTick()
+    @objc func frame() { AppDiag.count("画面出帧") }
 }

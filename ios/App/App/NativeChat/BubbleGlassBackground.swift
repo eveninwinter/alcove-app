@@ -73,7 +73,9 @@ final class ChatWallpaperStore: ObservableObject {
         // 1010 #3584 她：「模糊壁纸程度调节我希望所有主题都可以」——每一族主题各存各的值
         let thBlur = TreehouseWallBlur.value(for: themeName)
         let key = "\(themeName)|\(wallStamp)|\(fileName)|\(KakaoPackStore.shared.selectedID)|\(KakaoPackStore.shared.stamp)|\(thBlur)"
+        AppDiag.count("壁纸刷新·叫了")
         guard key != loadedKey else { return }
+        AppDiag.count("壁纸刷新·换图")
         loadedKey = key
         raw = nil
 
@@ -302,7 +304,7 @@ extension EnvironmentValues {
 extension View {
     /// 量这张壁纸在屏幕上的位置（毛玻璃气泡按它对位，见 FrostedWallLens）
     func measuresFrostedWall(_ frame: Binding<CGRect?>) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame.wrappedValue = $0 }
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { AppDiag.count("壁纸框变了"); frame.wrappedValue = $0 }
     }
 }
 
@@ -525,7 +527,9 @@ enum WallSchemes {
         let themeName = UserDefaults.standard.string(forKey: "alcoveTheme") ?? "haven"
         var items = list(themeName)
         guard let id = activeID(themeName), let i = items.firstIndex(where: { $0.id == id }) else { return }
+        AppDiag.count("方案自动存·检查")
         guard let look = captureLook(themeName), look != items[i].look else { return }   // 没变就不写，免得自己触发自己
+        AppDiag.count("方案自动存·写入")
         items[i].look = look
         save(items, themeName)
     }
