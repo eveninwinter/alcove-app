@@ -1,8 +1,11 @@
 import SwiftUI
+import PhotosUI
 
 // 1126 #6134 群聊：只有陈霁、陈璟、隅三个人，不用艾特，谁说的另外两个都看得见（后台 group_room.py，/api/group/*）。
-// 她定的：整体布局和遮罩直接套主聊天 Kakao 那套（壁纸同一张、顶部渐隐、底部系统 soft 模糊），顶上是她自己能改的群名。
-// 气泡、顶栏左右按钮、打字框她要自己改，这里只放能用的最简占位，不做样式。
+// 1129 #6455 她：「把这套主题（糖玻璃）直接套用到群聊；你跟他的对话以后全部显示在群聊里；给你加设置气泡颜色和头像，群聊右上角加一个设置」——
+// 整页照主聊天糖玻璃：外圈壁纸（糖玻璃那张）＋中间磨砂玻璃卡（FrostedWallLens）＋亮面糖果按钮＋代码画的果冻气泡（SugarBubble）。
+// 隅和陈璟用 yu.py 私下说的话也记进 group.db（只记不叫），她在这里看得见。
+// 头像、气泡颜色三个人各管各的（GroupLook，存在本机），右上角齿轮进设置。
 
 struct GroupRecord: Identifiable, Equatable {
     let id: Int
@@ -13,6 +16,15 @@ struct GroupRecord: Identifiable, Equatable {
     let attachmentURL: String?
 
     var isMine: Bool { who == "ji" }
+    var date: Date? { GroupRecord.parse(ts) }
+
+    private static let isoMs: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let iso: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f
+    }()
+    static func parse(_ s: String) -> Date? { isoMs.date(from: s) ?? iso.date(from: s) }
 }
 
 @MainActor
@@ -70,155 +82,475 @@ final class GroupChatStore: ObservableObject {
     }
 }
 
+/// 群聊里三个人的头像、气泡颜色（本机存）。头像没单独换过：她用自己的头像、陈璟用聊天页他的头像；隅默认一个写着「隅」的小圆
+enum GroupLook {
+    static let people = ["ji", "jing", "yu"]
+    static let names = ["ji": "陈霁", "jing": "陈璟", "yu": "隅"]
+    static let stampKey = "groupLookStamp"
+    static func avatarKey(_ who: String) -> String { "groupAvatar." + who }
+    static func bubbleKey(_ who: String) -> String { "groupBubble." + who }
+
+    /// 隅没调过也给一点淡蓝，跟陈璟的灰分开
+    static let yuDefault = Color(red: 0xB7/255, green: 0xCF/255, blue: 0xEA/255)
+
+    static func tint(_ who: String) -> Color? {
+        if let hex = UserDefaults.standard.string(forKey: bubbleKey(who)), let c = Color(hexString: hex) { return c }
+        return who == "yu" ? yuDefault : nil
+    }
+    /// 设置页色盘上显示的颜色（没调过时给个看着像原样的）
+    static func pickerColor(_ who: String) -> Color {
+        if let c = tint(who) { return c }
+        return who == "ji" ? Color(red: 0xF4/255, green: 0xC6/255, blue: 0xDE/255) : Color(red: 0xE6/255, green: 0xE6/255, blue: 0xE6/255)
+    }
+    static func setTint(_ c: Color?, for who: String) {
+        if let c, let hex = c.hexString { UserDefaults.standard.set(hex, forKey: bubbleKey(who)) }
+        else { UserDefaults.standard.removeObject(forKey: bubbleKey(who)) }
+        bump()
+    }
+
+    static func avatar(_ who: String) -> UIImage? {
+        let d = UserDefaults.standard
+        var s = d.string(forKey: avatarKey(who)) ?? ""
+        if s.isEmpty { s = d.string(forKey: who == "ji" ? "userAvatarDataURL" : (who == "jing" ? "assistantAvatarDataURL" : "")) ?? "" }
+        return decode(s)
+    }
+    static func setAvatar(_ img: UIImage?, for who: String) {
+        if let img, let url = dataURL(img) { UserDefaults.standard.set(url, forKey: avatarKey(who)) }
+        else { UserDefaults.standard.removeObject(forKey: avatarKey(who)) }
+        bump()
+    }
+    static func bump() { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: stampKey) }
+
+    private static var cache: [Int: UIImage] = [:]
+    private static func decode(_ value: String) -> UIImage? {
+        guard !value.isEmpty else { return nil }
+        let key = value.hashValue
+        if let hit = cache[key] { return hit }
+        let payload = value.split(separator: ",", maxSplits: 1).last.map(String.init) ?? value
+        guard let img = Data(base64Encoded: payload).flatMap(UIImage.init(data:)) else { return nil }
+        cache[key] = img
+        return img
+    }
+    private static func dataURL(_ img: UIImage) -> String? {
+        let side: CGFloat = 240
+        let scale = side / max(1, min(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+        let out = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+            img.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height))
+        }
+        guard let data = out.jpegData(compressionQuality: 0.85) else { return nil }
+        return "data:image/jpeg;base64," + data.base64EncodedString()
+    }
+}
+
+/// 群聊的壁纸：永远是糖玻璃那张（她在外观里给糖玻璃换过的优先，没换就是粉波点），模糊程度跟糖玻璃那根滑杆
+@MainActor
+final class GroupWallStore: ObservableObject {
+    @Published private(set) var descriptor = ChatWallpaperDescriptor(source: .asset("SugarWallDots"))
+    private var loadedKey = ""
+
+    func refresh(stamp: Double) {
+        let blur = TreehouseWallBlur.value(for: "sugar")
+        let key = "\(stamp)|\(blur)"
+        guard key != loadedKey else { return }
+        loadedKey = key
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar"))
+        guard let image = UIImage(contentsOfFile: url.path) ?? UIImage(named: "SugarWallDots") else { return }
+        if blur <= 0 {
+            descriptor = ChatWallpaperDescriptor(source: .image(image))
+            return
+        }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let out = TreehouseWallBlur.blurred(image, points: blur)
+            await MainActor.run {
+                guard let self, self.loadedKey == key else { return }
+                self.descriptor = ChatWallpaperDescriptor(source: .image(out))
+            }
+        }
+    }
+}
+
 struct GroupChatView: View {
     let onDismiss: () -> Void
     @StateObject private var store = GroupChatStore()
-    @ObservedObject private var wall = ChatWallpaperStore.shared
-    @ObservedObject private var kakaoPacks = KakaoPackStore.shared
-    @AppStorage("alcoveTheme") private var themeName = "haven"
+    @StateObject private var wall = GroupWallStore()
+    @AppStorage(AlcoveAppearance.themeKey) private var themeName = "haven"
     @AppStorage("chatFontSize") private var chatFontSize = 14
+    @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
+    @AppStorage(GroupLook.stampKey) private var lookStamp = 0.0
+    @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0
+    @AppStorage("wallStamp") private var wallStamp = 0.0
     @State private var draft = ""
     @State private var renaming = false
     @State private var nameDraft = ""
+    @State private var showSettings = false
+    @State private var frostedWall: CGRect?
+    @State private var dockHeight: CGFloat = 70
     @FocusState private var focused: Bool
 
-    private var theme: AlcoveTheme { .named(themeName) }
+    /// 按钮白天粉、黑夜换黑亮面（跟主聊天糖玻璃一样，只认全屋那个按钮）
+    private var gloss: SugarPalette.Gloss { _ = themeName; return AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.pink }
+    private static let cardTop: CGFloat = 44
 
     var body: some View {
-        ZStack {
-            // 壁纸跟主聊天同一张（她换过的优先，没换就是主题包的）
-            ChatWallpaperRenderer(descriptor: wall.descriptor)
-                .ignoresSafeArea()
-            messageList
+        GeometryReader { root in
+            ZStack {
+                ChatWallpaperRenderer(descriptor: wall.descriptor)
+                    .measuresFrostedWall($frostedWall)
+                    .ignoresSafeArea()
+                SugarGlassCard()
+                    .padding(.top, Self.topSafeInset + Self.cardTop)
+                    .padding(.bottom, Self.bottomSafeInset + dockHeight - 2)
+                    .padding(.horizontal, 14)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                messageList
+            }
+            .environment(\.chatWallpaperDescriptor, wall.descriptor)
+            .environment(\.chatWallpaperViewportSize, root.size)
+            .environment(\.frostedWallFrame, frostedWall)
         }
-        .foregroundColor(theme.text)
-        .onAppear { store.start() }
+        .environment(\.colorScheme, .light)
+        .onAppear {
+            wall.refresh(stamp: wallStamp + wallBlurStamp)
+            store.start()
+        }
+        .onChange(of: wallBlurStamp) { _, _ in wall.refresh(stamp: wallStamp + wallBlurStamp) }
+        .onChange(of: wallStamp) { _, _ in wall.refresh(stamp: wallStamp + wallBlurStamp) }
         .onDisappear { store.stop() }
         .alert("改群名", isPresented: $renaming) {
             TextField("群名", text: $nameDraft)
             Button("取消", role: .cancel) {}
             Button("好") { Task { await store.rename(nameDraft) } }
         }
+        .sheet(isPresented: $showSettings) {
+            GroupSettingsSheet(name: store.name, onRename: { n in Task { await store.rename(n) } })
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(store.records) { r in
-                        row(r).id(r.id)
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(store.records.enumerated()), id: \.element.id) { i, r in
+                        row(r, prev: i > 0 ? store.records[i - 1] : nil, next: i + 1 < store.records.count ? store.records[i + 1] : nil)
+                            .id(r.id)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 26)
+                .padding(.top, 10)
+                .padding(.bottom, 12)
             }
             .defaultScrollAnchor(.bottom)
             .onChange(of: store.records.last?.id) { _, id in
                 guard let id else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
             }
-            // 跟主聊天 Kakao 一样：遮罩只罩列表本体、只罩顶部那一截（顶栏 44 留空，再接 60 渐隐）
-            .mask(topOnlyFadeMask.ignoresSafeArea())
+            // 跟主聊天糖玻璃一样：消息只在玻璃卡那块圆角矩形里看得见，顶上渐隐
+            .mask(listMask)
             .safeAreaBar(edge: .top, spacing: 0) {
-                header.frame(height: 44, alignment: .top)
+                header.frame(height: 56, alignment: .top)
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                inputBar
+                dock.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 + 12 }
             }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .scrollEdgeEffectHidden(true, for: .top)
             .scrollDismissesKeyboard(.interactively)
             .onTapGesture { focused = false }
         }
     }
 
-    // 顶栏：中间是她能改的群名（点一下改）。左右按钮她要自己改，左边先只放一个能退出去的返回，右边空着
+    private var listMask: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: Self.topSafeInset + Self.cardTop + 4)
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 30)
+            Color.black
+        }
+        .mask(RoundedRectangle(cornerRadius: 30, style: .continuous)
+            .padding(.top, Self.topSafeInset + Self.cardTop)
+            .padding(.bottom, Self.bottomSafeInset + dockHeight - 2)
+            .padding(.horizontal, 14))
+        .ignoresSafeArea()
+    }
+
+    // 顶栏：返回｜群名（点一下改）＋「3 人」｜设置齿轮。跟主聊天糖玻璃顶栏一样高、一样往上提 14
     private var header: some View {
-        ZStack {
+        HStack(spacing: 10) {
+            SugarRoundButton(systemName: "chevron.left", gloss: gloss, action: onDismiss)
+                .accessibilityLabel("返回")
+            Spacer(minLength: 4)
             Button {
                 nameDraft = store.name
                 renaming = true
             } label: {
-                Text(store.name)
-                    .font(kakaoPacks.fontName.map { Font.custom($0, fixedSize: CGFloat(chatFontSize)) }
-                          ?? .system(size: CGFloat(chatFontSize), weight: .semibold))
-                    .foregroundColor(theme.text)
-                    .lineLimit(1)
-                    .frame(minWidth: 150, minHeight: 44)
-                    .contentShape(Rectangle())
+                VStack(spacing: 1) {
+                    Text(store.name)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundColor(SugarPalette.name)
+                        .lineLimit(1)
+                    Text("3 人").font(.system(size: 10.5, weight: .semibold, design: .rounded)).foregroundColor(SugarPalette.soft)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            HStack {
-                Button(action: onDismiss) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .regular))
-                        .foregroundColor(theme.textDim)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                Spacer()
+            Spacer(minLength: 4)
+            SugarRoundButton(systemName: "gearshape", gloss: gloss) { showSettings = true }
+                .accessibilityLabel("群聊设置")
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 56)
+        .offset(y: -14)
+    }
+
+    @ViewBuilder
+    private func row(_ r: GroupRecord, prev: GroupRecord?, next: GroupRecord?) -> some View {
+        let gap = prev.flatMap { p in r.date.flatMap { d in p.date.map { d.timeIntervalSince($0) } } } ?? .infinity
+        let newRound = prev == nil || prev?.who != r.who || gap > 300
+        let showStamp = prev == nil || gap > 300
+        VStack(spacing: 0) {
+            if showStamp, let d = r.date {
+                Text(Self.stampFmt.string(from: d))
+                    .font(SugarStampFont.font)
+                    .tracking(0.2)
+                    .foregroundColor(TreehouseInk.ink.opacity(0.72))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, prev == nil ? 4 : 14)
+                    .padding(.bottom, 6)
             }
-            .padding(.horizontal, 12)
+            if r.isMine { mine(r, head: newRound) } else { theirs(r, head: newRound) }
+        }
+        .padding(.top, newRound && !showStamp ? 10 : 0)
+        .padding(.bottom, 6)
+    }
+
+    private func theirs(_ r: GroupRecord, head: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            if head { avatar(r.who) } else { Color.clear.frame(width: 34, height: 1) }
+            VStack(alignment: .leading, spacing: 3) {
+                if head {
+                    Text(GroupLook.names[r.who] ?? r.name)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundColor(SugarPalette.soft)
+                        .padding(.leading, 4)
+                }
+                bubble(r, user: false)
+            }
+            Spacer(minLength: 40)
         }
     }
 
-    // 气泡她要自己改：占位只有名字和字，她的靠右，他们俩的靠左
-    private func row(_ r: GroupRecord) -> some View {
-        VStack(alignment: r.isMine ? .trailing : .leading, spacing: 3) {
-            if !r.isMine {
-                Text(r.name).font(.system(size: 12)).foregroundColor(theme.textDim)
-            }
-            Text(r.text.isEmpty ? (r.attachmentURL == nil ? "" : "[图片]") : r.text)
+    private func mine(_ r: GroupRecord, head: Bool) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Spacer(minLength: 40)
+            bubble(r, user: true)
+            if head { avatar(r.who) } else { Color.clear.frame(width: 34, height: 1) }
+        }
+    }
+
+    private func bubble(_ r: GroupRecord, user: Bool) -> some View {
+        _ = lookStamp
+        let shown = r.text.isEmpty ? (r.attachmentURL == nil ? "" : "[图片]") : r.text
+        return SugarBubble(isUser: user, tint: GroupLook.tint(r.who), padV: BubblePadV.apply(7, bubblePadV),
+                           fontSize: CGFloat(chatFontSize)) {
+            Text(shown)
                 .font(.system(size: CGFloat(chatFontSize)))
-                .multilineTextAlignment(r.isMine ? .trailing : .leading)
+                .lineSpacing(5)
+                .foregroundColor(SugarPalette.ink)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
-        .frame(maxWidth: .infinity, alignment: r.isMine ? .trailing : .leading)
     }
 
-    // 打字框她要自己改：占位就一行字加一个发送
-    private var inputBar: some View {
-        HStack(spacing: 10) {
-            TextField("信息", text: $draft, axis: .vertical)
+    private func avatar(_ who: String) -> some View {
+        _ = lookStamp
+        return GroupAvatar(who: who, size: 34)
+    }
+
+    // 底栏：跟主聊天糖玻璃同一块玻璃（左右对齐玻璃卡、往下提到 -10），里面白胶囊打字框＋亮面「发送」
+    private var dock: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("", text: $draft,
+                      prompt: Text("想說什麼，都說給我聽嘛～").font(.system(size: 14)).foregroundColor(SugarPalette.placeholder),
+                      axis: .vertical)
                 .lineLimit(1...5)
                 .focused($focused)
-                .font(.system(size: CGFloat(chatFontSize)))
-            Button("发送") {
+                .font(.system(size: 15))
+                .foregroundColor(SugarPalette.ink)
+                .tint(SugarPalette.heart)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 38)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(AlcoveAppearance.isDark ? Color.black : SugarPalette.fieldBorder, lineWidth: 1))
+                .overlay(Capsule().stroke(Color(red: 190/255, green: 100/255, blue: 140/255, opacity: 0.25), lineWidth: 3)
+                    .blur(radius: 1.5).offset(y: 1.5).mask(Capsule()))
+                .contentShape(Capsule())
+                .onTapGesture { focused = true }
+            Button {
                 let text = draft
                 draft = ""
                 Task { if !(await store.send(text)) { draft = text } }
+            } label: {
+                SugarPillLabel(text: "发送", gloss: gloss, height: 38, fontSize: 14)
             }
+            .buttonStyle(.plain)
             .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.sending)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(10)
+        .background(SugarGlassCard(radius: 26))
+        .padding(.horizontal, 14)
+        .padding(.bottom, -10)
     }
 
-    /// 照抄 ChatView.topOnlyFadeMask（Kakao 那份）：顶栏那段留空，再接 60 的渐隐，底下全亮
-    private var topOnlyFadeMask: some View {
-        let chromeTop = Self.topSafeInset + 44
-        return VStack(spacing: 0) {
-            Color.clear.frame(height: chromeTop)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.3), location: 0.35),
-                    .init(color: .black.opacity(0.7), location: 0.65),
-                    .init(color: .black, location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 60)
-            Color.black
-        }
-    }
+    private static let stampFmt: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai"); f.dateFormat = "MM.dd · HH:mm"; return f
+    }()
 
     private static var topSafeInset: CGFloat {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
             .first { $0.isKeyWindow }?.safeAreaInsets.top ?? 59
+    }
+
+    private static var bottomSafeInset: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }?.safeAreaInsets.bottom ?? 34
+    }
+}
+
+/// 群里的圆头像：白边 2＋淡粉圈＋粉影（跟主聊天糖玻璃顶栏那颗一样）；隅没头像时是一个写着「隅」的小圆
+struct GroupAvatar: View {
+    let who: String
+    var size: CGFloat = 34
+
+    var body: some View {
+        Group {
+            if let img = GroupLook.avatar(who) {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                Circle().fill(Color.white)
+                    .overlay(Text(String((GroupLook.names[who] ?? "?").suffix(1)))
+                        .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
+                        .foregroundColor(SugarPalette.heart))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
+        .overlay(Circle().stroke(Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255), lineWidth: 1).padding(-0.5))
+        .shadow(color: Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3), radius: 2, x: 0, y: 2)
+    }
+}
+
+/// 群聊设置（右上角齿轮）：群名｜三个人的头像｜三个人的气泡颜色｜外面壁纸模糊、里面玻璃磨砂（分开调）
+struct GroupSettingsSheet: View {
+    let name: String
+    let onRename: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(GroupLook.stampKey) private var lookStamp = 0.0
+    @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0
+    @AppStorage(SugarCardFog.key) private var cardFog = SugarCardFog.standard
+    @AppStorage("chatFontSize") private var chatFontSize = 14
+    @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
+    @State private var nameDraft = ""
+    @State private var picking: String?
+    @State private var photo: PhotosPickerItem?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("群名") {
+                    HStack {
+                        TextField("群名", text: $nameDraft)
+                        Button("保存") { onRename(nameDraft) }
+                            .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty || nameDraft == name)
+                    }
+                }
+                Section {
+                    ForEach(GroupLook.people, id: \.self) { who in
+                        HStack(spacing: 12) {
+                            GroupAvatar(who: who, size: 40).id("\(who)\(lookStamp)")
+                            Text(GroupLook.names[who] ?? who)
+                            Spacer()
+                            Button("换一张") { picking = who }
+                                .buttonStyle(.borderless)
+                            if UserDefaults.standard.string(forKey: GroupLook.avatarKey(who)) != nil {
+                                Button("恢复") { GroupLook.setAvatar(nil, for: who) }
+                                    .buttonStyle(.borderless)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                } header: { Text("头像") } footer: {
+                    Text("只换群里的。没换过的话，你用自己的头像，陈璟用聊天页他的头像。")
+                }
+                Section {
+                    ForEach(GroupLook.people, id: \.self) { who in
+                        HStack(spacing: 12) {
+                            SugarBubble(isUser: who == "ji", tint: GroupLook.tint(who), padV: BubblePadV.apply(7, bubblePadV),
+                                        fontSize: CGFloat(chatFontSize)) {
+                                Text(GroupLook.names[who] ?? who).font(.system(size: CGFloat(chatFontSize)))
+                                    .foregroundColor(SugarPalette.ink)
+                            }
+                            .id("\(who)b\(lookStamp)")
+                            Spacer()
+                            ColorPicker("", selection: Binding(get: { _ = lookStamp; return GroupLook.pickerColor(who) },
+                                                               set: { GroupLook.setTint($0, for: who) }),
+                                        supportsOpacity: false)
+                                .labelsHidden()
+                            if UserDefaults.standard.string(forKey: GroupLook.bubbleKey(who)) != nil {
+                                Button("恢复") { GroupLook.setTint(nil, for: who) }
+                                    .buttonStyle(.borderless)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: { Text("气泡颜色") } footer: {
+                    Text("只换颜色，气泡的亮面和边不变。")
+                }
+                Section {
+                    HStack(spacing: 9) {
+                        Text("壁纸模糊")
+                        Slider(value: Binding(get: { _ = wallBlurStamp; return TreehouseWallBlur.value(for: "sugar") },
+                                              set: { TreehouseWallBlur.set($0, for: "sugar"); WallSchemes.syncActiveBlur("sugar"); wallBlurStamp = Date().timeIntervalSince1970 }),
+                               in: 0...12, step: 1)
+                    }
+                    HStack(spacing: 9) {
+                        Text("玻璃磨砂")
+                        Slider(value: $cardFog, in: 0...1)
+                    }
+                } header: { Text("背景") } footer: {
+                    Text("外面的壁纸和中间玻璃分开调，跟主聊天糖玻璃是同一套。换壁纸在设置·外观里换糖玻璃的。")
+                }
+            }
+            .navigationTitle("群聊设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("好") { dismiss() } } }
+            .scrollContentBackground(.hidden)
+            .background(Color(red: 0xFF/255, green: 0xF5/255, blue: 0xF9/255))
+        }
+        .onAppear { nameDraft = name }
+        .photosPicker(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
+                      selection: $photo, matching: .images)
+        .onChange(of: photo) { _, item in
+            guard let item, let who = picking else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
+                    GroupLook.setAvatar(img, for: who)
+                }
+                photo = nil
+                picking = nil
+            }
+        }
     }
 }

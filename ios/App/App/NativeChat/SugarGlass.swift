@@ -140,53 +140,166 @@ struct SugarPillLabel: View {
     }
 }
 
-/// 果冻气泡：图一点不改，九宫格拉伸。边距照预览 index.html 的 .b.him / .b.her（border-width ＋ span 的负边距）：
-/// 他：图四边 上 18.5 右 21.5 下 23 左 22.5，字离边 上 8.5 右 17.5 下 13 左 20.5
-/// 她：图四边 上 18.5 右 22.5 下 23 左 21.5，字离边 上 8.5 右 20.5 下 13 左 17.5
+/// 果冻气泡：1129 #6450 起用代码画（原来是九宫格图缩小拉伸：边发毛、四个角把最小高度卡死，上下留白和字号都调不动）。
+/// 轮廓、颜色全是从 12:42 定稿那两张图（grey_c / purple_c）量出来的，量法和比对在 /root/workroom/sugar-fix-1129/（shape.py、bubble.js，预览跟这里同一组数）：
+/// 两头是正半圆（半径＝单行气泡高的一半），多行时四个角还是这个半径；尾巴接在左下那段圆弧上（112.62°～149.3°），她的左右镜像。
+/// 身子的明暗按原图正中那一列取色：上半截贴着顶、下半截贴着底，中间拉长。边框任何大小都是同一根细线。
 struct SugarBubble<Content: View>: View {
     let isUser: Bool
-    /// 设置·气泡颜色里她调过才有：只换色相和饱和度，图的明暗（高光、渐变、边框）原样
+    /// 设置·气泡颜色里她调过才有：只换色相和饱和度，明暗（高光、渐变、边框）原样
     var tint: Color? = nil
-    /// 设置里「气泡上下留白」滑杆多出来（或少掉）的那点
-    var extraV: CGFloat = 0
+    /// 字离气泡上下边（设置里「气泡上下留白」，默认 7）
+    var padV: CGFloat = 7
+    /// 正文字号（设置里的字号），用来算单行气泡多高 → 两头半圆的半径
+    var fontSize: CGFloat = 14
     @ViewBuilder let content: () -> Content
 
+    static var padH: CGFloat { 15 }
+
     var body: some View {
-        let caps = isUser ? EdgeInsets(top: 18.5, leading: 21.5, bottom: 23, trailing: 22.5)
-                          : EdgeInsets(top: 18.5, leading: 22.5, bottom: 23, trailing: 21.5)
-        let pad = isUser ? EdgeInsets(top: 8.5, leading: 17.5, bottom: 13, trailing: 20.5)
-                         : EdgeInsets(top: 8.5, leading: 20.5, bottom: 13, trailing: 17.5)
-        let img = Image(isUser ? "SugarBubbleHer" : "SugarBubbleHim").resizable(capInsets: caps, resizingMode: .stretch)
+        // 单行高＝一行字（SelectableMessageText 行距 5 也算进去，宁大勿小：大了会被气泡自己的半高截住，正好是胶囊）＋上下留白
+        let font = UIFont(name: KakaoPackStore.shared.fontName ?? "", size: fontSize) ?? .systemFont(ofSize: fontSize)
+        let radius = (font.lineHeight + 5 + padV * 2) / 2
+        let tail = SugarBubbleShape.tailHeight(radius: radius)
         content()
-            .padding(pad)
-            .padding(.vertical, extraV)
-            .frame(minWidth: caps.leading + caps.trailing + 2, minHeight: caps.top + caps.bottom + 2, alignment: .topLeading)
-            .background {
-                if let tint {
-                    img.overlay(tint.blendMode(.color)).compositingGroup().mask(img)
-                } else {
-                    img
-                }
-            }
+            .padding(.horizontal, Self.padH)
+            .padding(.vertical, padV)
+            .frame(minWidth: radius * 2)
+            .padding(.bottom, tail)
+            .background(SugarBubbleBack(isUser: isUser, radius: radius, tint: tint))
     }
 }
 
-/// 中间那块磨砂玻璃卡：系统薄雾材质（糊的就是底下那张壁纸）＋一层 22% 的白雾，
-/// 不投影子（她：「下面的暗区比上面暗很多」），边上一道细亮白线、外面一圈极淡的粉灰、里面一圈淡亮
+/// 气泡轮廓：rect 的最下面 tailHeight 那一截留给尾巴，上面是身子
+struct SugarBubbleShape: Shape {
+    let isUser: Bool
+    let radius: CGFloat
+
+    // 原图像素单位（单行身子高 260、半径 130），用的时候按 半径/130 缩
+    private static let qa = 112.62, pa = 149.3
+    static func tailHeight(radius: CGFloat) -> CGFloat { 23 * radius / 130 }
+
+    func path(in rect: CGRect) -> Path {
+        let tail = Self.tailHeight(radius: radius)
+        let w = rect.width, h = max(1, rect.height - tail)
+        let r = min(radius, h / 2, w / 2)
+        let s = r / 130
+        func t(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: h + y * s) }
+        func on(_ c: CGPoint, _ deg: Double) -> CGPoint {
+            CGPoint(x: c.x + r * CGFloat(cos(deg * .pi / 180)), y: c.y + r * CGFloat(sin(deg * .pi / 180)))
+        }
+        let bl = CGPoint(x: r, y: h - r)
+        var p = Path()
+        p.move(to: CGPoint(x: r, y: 0))
+        p.addLine(to: CGPoint(x: w - r, y: 0))
+        p.addRelativeArc(center: CGPoint(x: w - r, y: r), radius: r, startAngle: .degrees(-90), delta: .degrees(90))
+        p.addLine(to: CGPoint(x: w, y: h - r))
+        p.addRelativeArc(center: CGPoint(x: w - r, y: h - r), radius: r, startAngle: .degrees(0), delta: .degrees(90))
+        p.addLine(to: CGPoint(x: r, y: h))
+        p.addRelativeArc(center: bl, radius: r, startAngle: .degrees(90), delta: .degrees(Self.qa - 90))
+        p.addCurve(to: t(44, 21), control1: t(76, -4), control2: t(60, 10))
+        p.addCurve(to: t(30, 17), control1: t(40, 24), control2: t(32, 23))
+        p.addCurve(to: on(bl, Self.pa), control1: t(40, -6), control2: t(34.3, -38.2))
+        p.addRelativeArc(center: bl, radius: r, startAngle: .degrees(Self.pa), delta: .degrees(180 - Self.pa))
+        p.addLine(to: CGPoint(x: 0, y: r))
+        p.addRelativeArc(center: CGPoint(x: r, y: r), radius: r, startAngle: .degrees(180), delta: .degrees(90))
+        p.closeSubpath()
+        var m = CGAffineTransform(translationX: rect.minX, y: rect.minY)
+        if isUser { m = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.minX + w, ty: rect.minY) }
+        return p.applying(m)
+    }
+}
+
+/// 气泡的身子：渐变底＋两头里面一圈亮边＋最外一根细边框
+struct SugarBubbleBack: View {
+    let isUser: Bool
+    let radius: CGFloat
+    var tint: Color? = nil
+
+    private static func c(_ v: UInt32) -> Color {
+        Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+    // (原图里的高度 / 260, 颜色)，正中那一列
+    private static let him: [(CGFloat, UInt32)] = [
+        (0.0308, 0xFBF9FC), (0.0462, 0xFFFFFF), (0.1, 0xFEFEFE), (0.1308, 0xFDFDFD), (0.1615, 0xF8F8F8), (0.1923, 0xF6F6F6),
+        (0.2231, 0xF1F1F1), (0.2538, 0xEFEFEF), (0.2846, 0xEBEBEB), (0.9462, 0xEAEAEC), (0.9615, 0xEDECEF), (0.9692, 0xEAE6E9),
+        (0.9769, 0xD6D2D5)]
+    private static let her: [(CGFloat, UInt32)] = [
+        (0.0231, 0xFDF2FB), (0.0308, 0xFBF1F9), (0.0462, 0xFBEFF6), (0.0692, 0xFEEDF7), (0.1, 0xFAE7F3), (0.1308, 0xF9E2EF),
+        (0.1615, 0xF8E0F0), (0.1923, 0xF7DAEA), (0.2231, 0xF8D8EA), (0.2538, 0xF6D4EA), (0.2846, 0xF8D2E9), (0.3154, 0xF1D1E3),
+        (0.3538, 0xF2D3E5), (0.4038, 0xF2D4E6), (0.4538, 0xF2D8E7), (0.5, 0xF4DAE8), (0.5462, 0xF4DAE9), (0.5962, 0xF5DEEC),
+        (0.6462, 0xF8E1EE), (0.6923, 0xF9E4F0), (0.7385, 0xFAE8F2), (0.7846, 0xFBEBF5), (0.8308, 0xFDEDF7), (0.8769, 0xFDF0F9),
+        (0.9154, 0xFCF2F8), (0.9462, 0xFEF2F9), (0.9615, 0xFFF0FC), (0.9692, 0xFAE9F7), (0.9769, 0xE9D6E6)]
+
+    var body: some View {
+        GeometryReader { g in
+            let shape = SugarBubbleShape(isUser: isUser, radius: radius)
+            let tail = SugarBubbleShape.tailHeight(radius: radius)
+            let total = max(1, g.size.height), h = max(1, total - tail)
+            let r = min(radius, h / 2, g.size.width / 2)
+            let stops = (isUser ? Self.her : Self.him).map { (f, v) -> Gradient.Stop in
+                let y = f < 0.5 ? f * 2 * r : h - (1 - f) * 2 * r
+                return .init(color: Self.c(v), location: min(1, max(0, y / total)))
+            }
+            let w = max(1, g.size.width)
+            let a = min(0.5, r / w), e = min(0.5, 1.3 * r / w)
+            let rimMask = LinearGradient(stops: [
+                .init(color: .white, location: 0), .init(color: .white, location: a),
+                .init(color: .clear, location: e), .init(color: .clear, location: 1 - e),
+                .init(color: .white, location: 1 - a), .init(color: .white, location: 1),
+            ], startPoint: .leading, endPoint: .trailing)
+            let border = isUser ? Self.c(0xC0A0B4) : Self.c(0xBCB5BA)
+            let band = isUser ? Self.c(0xD8BACB) : Self.c(0xD9D5D8)
+            let rim = isUser ? Self.c(0xFFF0FC) : Color.white
+            ZStack {
+                shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
+                ZStack {
+                    shape.stroke(rim.opacity(0.9), lineWidth: 5)
+                    shape.stroke(band, lineWidth: 2.4)
+                }
+                .mask(rimMask)
+                .clipShape(shape)
+                shape.stroke(border, lineWidth: 2).clipShape(shape)
+            }
+            .overlay { if let tint { tint.blendMode(.color) } }
+            .compositingGroup()
+            .clipShape(shape)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 中间那块磨砂玻璃卡 / 底栏：1129 #6450 她：「语音气泡那样才是内框该有的样子」——不用系统材质（糊太狠、像实心），
+/// 跟语音气泡同一套：聊天壁纸磨糊了按位置垫在后面（FrostedWallLens），再盖一层很薄的白。磨多糊设置里单独一根滑杆（SugarCardFog）。
+/// 不投影子，边上一道细亮白线、外面一圈极淡的粉灰、里面一圈淡亮
 struct SugarGlassCard: View {
     var radius: CGFloat = 30
+    @AppStorage(SugarCardFog.key) private var fog = SugarCardFog.standard
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        shape
-            .fill(.ultraThinMaterial)
-            .overlay(shape.fill(Color.white.opacity(0.22)))
+        FrostedWallLens(fog: min(1, max(0, fog)), night: false)
+            .clipShape(shape)
             .overlay(shape.inset(by: 1.5).stroke(Color.white.opacity(0.22), lineWidth: 1))
             .overlay(shape.inset(by: 2).stroke(Color.white.opacity(0.35), lineWidth: 6).blur(radius: 5).clipShape(shape))
             .overlay(shape.strokeBorder(Color.white.opacity(0.88), lineWidth: 1.5))
             .overlay(shape.stroke(Color(red: 150/255, green: 105/255, blue: 125/255, opacity: 0.16), lineWidth: 1).padding(-0.5))
             .environment(\.colorScheme, .light)
     }
+}
+
+/// 玻璃卡 / 底栏磨多糊（设置·外观，糖玻璃才有）。跟外面壁纸的模糊分开调（她 #6465「里面外面都要可以调节 分开调」）。
+/// 0 ≈ 糊 3 点、1 ≈ 糊 37 点（FrostedWallLens 的刻度）；默认 0.235 ≈ 糊 11 点，就是她点头的预览那档
+enum SugarCardFog {
+    static let key = "sugarCardFog"
+    static let standard = 0.235
+}
+
+/// 时间那一行的字：1129 #6464 她：「数字改正常，英文圆润可爱一点」——Fredoka（静态 Medium，打包在 App 里，PostScript 名 Fredoka-Medium）
+enum SugarStampFont {
+    static let name = "Fredoka-Medium"
+    static let size: CGFloat = 10.5
+    static var font: Font { .custom(name, size: size) }
 }
 
 /// 上下文用量：粉白小胶囊进度条（斜条纹）＋「145k / 1m」

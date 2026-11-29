@@ -175,9 +175,10 @@ struct ChatView: View {
 
                 if theme.isSugar {
                     // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
+                    // 1129 #6457 顶栏又往上、底栏往下，卡上沿 +58 → +44，卡跟底栏的缝 20 → 10（sugarDockHeight 已含 12）
                     AnyView(SugarGlassCard()
-                        .padding(.top, Self.topSafeInset + 58)
-                        .padding(.bottom, Self.bottomSafeInset + sugarDockHeight + 8)
+                        .padding(.top, Self.topSafeInset + Self.sugarCardTop)
+                        .padding(.bottom, Self.bottomSafeInset + sugarDockHeight - 2)
                         .padding(.horizontal, 14)
                         .ignoresSafeArea()
                         .allowsHitTesting(false))
@@ -552,7 +553,9 @@ struct ChatView: View {
                 // 改成挂在 safeAreaBar 之前（只罩列表本体），而且只罩顶部那一截，底下不动。
                 // 1129 糖玻璃（左右让出玻璃卡的 14、整页按浅色画）并在这一层里，不在这串上再叠新层——
                 // 这串本来就很深，多叠一层 384 起一打开就把主线程栈撑爆（她 #6445 崩溃日志）
-                .modifier(EdgeFadeMaskModifier(enabled: theme.isKakao || theme.isTreehouse, mask: topOnlyFadeMask.ignoresSafeArea(), sugar: theme.isSugar))
+                .modifier(EdgeFadeMaskModifier(enabled: theme.isKakao || theme.isTreehouse,
+                                               mask: theme.isSugar ? AnyView(sugarListMask) : AnyView(topOnlyFadeMask.ignoresSafeArea()),
+                                               sugar: theme.isSugar))
                 // 0822 她递的图纸：iMessage 的上下渐进模糊是 iOS 26 系统画的 scroll edge effect，
                 // 自动混下层颜色、日夜自适配，不许用固定色渐变去模拟。
                 // 关键两条：① 栏要用 safeAreaBar 挂（safeAreaInset 不触发底部模糊）；② 列表不翻转（本来就没翻）。
@@ -1898,7 +1901,8 @@ struct ChatView: View {
         // 直接被切掉。遮罩得铺满整屏（ignoresSafeArea），顶栏那段留空白（隐藏），再接 60 的渐隐，底下全亮，
         // 消息照常从半透明的打字框后面滑过去。
         // 树屋顶栏含上下文进度线，高 80；Kakao 仍为 44。
-        let chromeTop = Self.topSafeInset + (theme.isTreehouse ? 84 : 44)
+        // 1129 #6457 糖玻璃顶栏上移 14：渐隐也跟着早 14 开始
+        let chromeTop = Self.topSafeInset + (theme.isSugar ? 70 : (theme.isTreehouse ? 84 : 44))
         return VStack(spacing: 0) {
             Color.clear.frame(height: chromeTop)
             LinearGradient(
@@ -1915,6 +1919,17 @@ struct ChatView: View {
             Color.black
         }
     }
+
+    /// 1129 #6450 她：「内框里面的东西不要超出内框底部」——糖玻璃的消息只在玻璃卡那块圆角矩形里看得见（跟卡同一组边距），顶上照旧渐隐
+    private var sugarListMask: some View {
+        topOnlyFadeMask
+            .mask(RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .padding(.top, Self.topSafeInset + Self.sugarCardTop)
+                .padding(.bottom, Self.bottomSafeInset + sugarDockHeight - 2)
+                .padding(.horizontal, 14))
+            .ignoresSafeArea()
+    }
+    static let sugarCardTop: CGFloat = 44
 
     private static var topSafeInset: CGFloat {
         UIApplication.shared.connectedScenes
@@ -2620,7 +2635,7 @@ struct ChatView: View {
                         Spacer(minLength: 0)
                     } else {
                         TextField("", text: $draft,
-                                  prompt: Text("说点什么…").font(.system(size: 14)).foregroundColor(SugarPalette.placeholder),
+                                  prompt: Text("想說什麼，都說給我聽嘛～").font(.system(size: 14)).foregroundColor(SugarPalette.placeholder),   // 1129 #6475 她挑的
                                   axis: .vertical)
                             .focused($inputFocused)
                             .lineLimit(1...5)
@@ -2670,16 +2685,10 @@ struct ChatView: View {
             }
         }
         .padding(10)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-            shape.fill(.ultraThinMaterial)
-                .overlay(shape.fill(Color.white.opacity(0.22)))
-                .overlay(shape.strokeBorder(Color.white.opacity(0.88), lineWidth: 1.5))
-                .overlay(shape.stroke(Color(red: 150/255, green: 105/255, blue: 125/255, opacity: 0.16), lineWidth: 1).padding(-0.5))
-                .environment(\.colorScheme, .light)
-        }
-        .padding(.horizontal, 2)
-        .padding(.bottom, 6)
+        // 1129 #6450 她：底栏跟玻璃卡左右对齐、也是透壁纸的磨砂（跟卡同一种）；#6457 再往下挪：底边 6 → -10
+        .background(SugarGlassCard(radius: 26))
+        .padding(.horizontal, 14)
+        .padding(.bottom, -10)
     }
 
     private func holdCurrentDraft() {
@@ -5622,9 +5631,11 @@ struct MessageRow: View {
                     // 1009 #3510 她：「我的时间戳是跟我最右边的文字对齐 陈璟跟最左边对齐」
                     if theme.isSugar {
                         // 1129 糖玻璃：12:42 那版果冻气泡（换成她给的粉 / 浅灰），九宫格图，形状一点不改
+                        // 1129 #6450 改成代码画：上下留白（默认 7）、字号都跟设置走
                         AnyView(SugarBubble(isUser: isUser,
                                             tint: MessagesPalette.thStored(isUser ? .bubbleUser : .bubbleAI),
-                                            extraV: BubblePadV.apply(9, bubblePadV) - 9) {
+                                            padV: BubblePadV.apply(7, bubblePadV),
+                                            fontSize: CGFloat(fontSize)) {
                             VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
                                 bubbleContents
                                 if shouldShowMetaRow { metaRow }
@@ -6445,9 +6456,10 @@ struct MessageRow: View {
     @ViewBuilder private var thRoundStampText: some View {
         if theme.isTreehouse, let d = roundStamp {
             Text(Self.thRoundFmt.string(from: d))
-                .font(.custom("CormorantGaramond-Medium", size: 14))
-                .tracking(0.4)
-                .foregroundColor(TreehouseInk.ink.opacity(0.78))
+                // 1129 #6464 糖玻璃：数字正常、圆体（Fredoka），天使主题照旧 Cormorant
+                .font(theme.isSugar ? SugarStampFont.font : .custom("CormorantGaramond-Medium", size: 14))
+                .tracking(theme.isSugar ? 0.2 : 0.4)
+                .foregroundColor(TreehouseInk.ink.opacity(theme.isSugar ? 0.72 : 0.78))
                 .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
                 .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
                 .fixedSize()
@@ -6480,9 +6492,11 @@ struct MessageRow: View {
 
     private func thWord(_ text: String) -> some View {
         Text(text)
-            .font(.custom("CormorantGaramondItalic-MediumItalic", size: 14))
-            .tracking(0.4)
-            .foregroundColor(TreehouseInk.ink.opacity(0.78))
+            .font(theme.isSugar ? SugarStampFont.font : .custom("CormorantGaramondItalic-MediumItalic", size: 14))
+            .tracking(theme.isSugar ? 0.2 : 0.4)
+            .foregroundColor(TreehouseInk.ink.opacity(theme.isSugar ? 0.72 : 0.78))
+            // 1129 #6466 她：「英文和数字不在同一水平线」——同一种字基线本来齐，小写字母矮看着沉，糖玻璃下英文提 1
+            .offset(y: theme.isSugar ? -1 : 0)
             .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
             .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
             .fixedSize()
@@ -6510,10 +6524,12 @@ struct MessageRow: View {
             if roundStamp != nil {
                 thRoundStampText
                 if !words.isEmpty {
+                    // 1129 #6466 糖玻璃：竖线两边挨近一点（14 → 9），线短一点往上提 1，落在数字中间
                     Rectangle()
                         .fill(TreehouseInk.ink.opacity(0.4))
-                        .frame(width: 0.8, height: 11)
-                        .padding(.horizontal, 14)
+                        .frame(width: 0.8, height: theme.isSugar ? 10 : 11)
+                        .offset(y: theme.isSugar ? -1 : 0)
+                        .padding(.horizontal, theme.isSugar ? 9 : 14)
                 }
             }
             ForEach(Array(words.enumerated()), id: \.offset) { pair in
@@ -11342,8 +11358,17 @@ struct TreehouseUserAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(TreehouseInk.ink.opacity(0.06), lineWidth: 1))
-        .shadow(color: TreehouseInk.ink.opacity(0.18), radius: 5, x: 0, y: 4)
+        .overlay {
+            // 1129 #6460 她：糖玻璃下她的头像也要框——跟顶栏陈璟那颗同一套（白边 2＋外面一圈淡粉＋粉影）
+            if AlcoveAppearance.sugarActive {
+                Circle().strokeBorder(Color.white, lineWidth: 2)
+                    .overlay(Circle().stroke(Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255), lineWidth: 1).padding(-0.5))
+            } else {
+                Circle().stroke(TreehouseInk.ink.opacity(0.06), lineWidth: 1)
+            }
+        }
+        .shadow(color: AlcoveAppearance.sugarActive ? Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3) : TreehouseInk.ink.opacity(0.18),
+                radius: AlcoveAppearance.sugarActive ? 2 : 5, x: 0, y: AlcoveAppearance.sugarActive ? 2 : 4)
         .allowsHitTesting(false)
     }
 

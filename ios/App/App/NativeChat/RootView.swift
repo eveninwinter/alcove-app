@@ -464,6 +464,8 @@ struct RootView: View {
                 .padding(.top, 12)
         }
         .frame(height: 84, alignment: .top)
+        // 1129 #6451/#6457 她：「顶栏往上移，空隙有点多」——整条（连上下文条）往上 14，玻璃卡上沿跟着（ChatView.sugarCardTop 58 → 44）
+        .offset(y: -14)
     }
 
     /// 1009 树屋顶栏，照她成品：‹ ｜头像（36，奶白底）＋名字（宋体、字距拉开）＋模型（斜体灰）｜右边「● 心率」、电话、菜单，
