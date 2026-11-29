@@ -67,6 +67,7 @@ final class ChatWallpaperStore: ObservableObject {
 
     func refresh(themeName: String, theme: AlcoveTheme, wallStamp: Double) {
         _ = Self.sugarWallSplitOnce
+        WallpaperFit.compressSavedOnce()
         let fileName = Self.fileName(for: themeName)
         // 1010 #3566：壁纸模糊度（设置里的滑杆）。糊在图上，不糊在视图上——玻璃气泡借的是同一张图，得一起糊
         // 1010 #3584 她：「模糊壁纸程度调节我希望所有主题都可以」——每一族主题各存各的值
@@ -317,6 +318,54 @@ struct WallScheme: Codable, Identifiable, Equatable {
     var blur: Double
     var hasImage: Bool      // false＝这个方案用的是主题自带的默认壁纸
     var look: Data? = nil   // 1121 #5893 她：方案要包含所有调节——字体字号间距、气泡颜色、Kakao 包这些（plist 存的那一组键）
+}
+
+/// 1130 #6486 她：「把我所有已经上传的壁纸全部压缩一下，但是肉眼看的区别不能太大不能糊！以后上传壁纸自动压缩」
+/// 标准：缩完还能把最大那款 iPhone 的屏（1320×2868 像素）整个盖满（聊天页是 scaledToFill 铺的），所以看着跟原图一样清楚；
+/// 本来就没这么大的图一个像素不动。
+enum WallpaperFit {
+    static let screenPx = CGSize(width: 1320, height: 2868)
+
+    /// 要缩就返回缩好的图，不用缩返回 nil
+    static func fitted(_ img: UIImage) -> UIImage? {
+        let w = img.size.width * img.scale, h = img.size.height * img.scale
+        guard w > 0, h > 0 else { return nil }
+        let k = max(screenPx.width / w, screenPx.height / h)
+        guard k < 0.97 else { return nil }
+        let size = CGSize(width: (w * k).rounded(.up), height: (h * k).rounded(.up))
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+
+    /// 存新壁纸用：太大就缩，不大就原样
+    static func fit(_ img: UIImage) -> UIImage { fitted(img) ?? img }
+
+    /// 已经存在手机里的壁纸（各主题的 chatwall_*.jpg、壁纸方案里存的）后台过一遍，只做一次；缩完让聊天页重读
+    @MainActor static func compressSavedOnce() {
+        let d = UserDefaults.standard, flag = "wallpaperCompressed1130"
+        guard !d.bool(forKey: flag) else { return }
+        d.set(true, forKey: flag)
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            var files: [URL] = ((try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix("chatwall_") && $0.pathExtension.lowercased() == "jpg" }
+            if let walker = fm.enumerator(at: docs.appendingPathComponent("wallSchemes"), includingPropertiesForKeys: nil) {
+                for case let u as URL in walker where u.pathExtension.lowercased() == "jpg" { files.append(u) }
+            }
+            var changed = 0
+            for u in files {
+                autoreleasepool {
+                    guard let img = UIImage(contentsOfFile: u.path), let small = WallpaperFit.fitted(img),
+                          let jpeg = small.jpegData(compressionQuality: 0.92) else { return }
+                    if (try? jpeg.write(to: u, options: .atomic)) != nil { changed += 1 }
+                }
+            }
+            if changed > 0 {
+                await MainActor.run { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "wallStamp") }
+            }
+        }
+    }
 }
 
 enum WallSchemes {
