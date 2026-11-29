@@ -174,7 +174,9 @@ struct ChatView: View {
                     .measuresFrostedWall($frostedWall)
                     .ignoresSafeArea()
 
-                if theme.isSugar {
+                if theme.isSugar && !store.loading {
+                    // 1130 #6502 糖玻璃冷启动卡在「回家中」：探针报告——一开门就是糖玻璃时，聊天页头两下画完就再也不重画（记录到了、换主题都听不见），
+                    // 开门那会儿跟天使主题唯一的差别就是这块玻璃卡。改成记录到了、消息列表跟它一起上，转圈那几秒只露壁纸
                     // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
                     // 1129 #6457 顶栏又往上、底栏往下，卡上沿 +58 → +44，卡跟底栏的缝 20 → 10（sugarDockHeight 已含 12）
                     AnyView(SugarGlassCard()
