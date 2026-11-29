@@ -175,12 +175,12 @@ struct ChatView: View {
 
                 if theme.isSugar {
                     // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
-                    SugarGlassCard()
+                    AnyView(SugarGlassCard()
                         .padding(.top, Self.topSafeInset + 58)
                         .padding(.bottom, Self.bottomSafeInset + sugarDockHeight + 8)
                         .padding(.horizontal, 14)
                         .ignoresSafeArea()
-                        .allowsHitTesting(false)
+                        .allowsHitTesting(false))
                 }
 
                 if store.loading {
@@ -197,7 +197,6 @@ struct ChatView: View {
             .environment(\.chatWallpaperDescriptor, wallpaperStore.descriptor)
             .environment(\.chatWallpaperViewportSize, root.size)
             .environment(\.frostedWallFrame, frostedWall)
-            .modifier(SugarLightScheme(on: theme.isSugar))
         }
         .overlay {
             if showEmbroidery { EmbroideryView(isPresented: $showEmbroidery) }
@@ -551,9 +550,9 @@ struct ChatView: View {
                 }
                 // 0924 她抓的：Kakao 的渐隐罩在整个 ScrollView 外面，把顶栏和打字框一起罩淡了。
                 // 改成挂在 safeAreaBar 之前（只罩列表本体），而且只罩顶部那一截，底下不动。
-                // 1129 糖玻璃：消息收在玻璃卡里，左右各让出卡离屏幕边的 14
-                .modifier(SugarScrollMargins(on: theme.isSugar))
-                .modifier(EdgeFadeMaskModifier(enabled: theme.isKakao || theme.isTreehouse, mask: topOnlyFadeMask.ignoresSafeArea()))
+                // 1129 糖玻璃（左右让出玻璃卡的 14、整页按浅色画）并在这一层里，不在这串上再叠新层——
+                // 这串本来就很深，多叠一层 384 起一打开就把主线程栈撑爆（她 #6445 崩溃日志）
+                .modifier(EdgeFadeMaskModifier(enabled: theme.isKakao || theme.isTreehouse, mask: topOnlyFadeMask.ignoresSafeArea(), sugar: theme.isSugar))
                 // 0822 她递的图纸：iMessage 的上下渐进模糊是 iOS 26 系统画的 scroll edge effect，
                 // 自动混下层颜色、日夜自适配，不许用固定色渐变去模拟。
                 // 关键两条：① 栏要用 safeAreaBar 挂（safeAreaInset 不触发底部模糊）；② 列表不翻转（本来就没翻）。
@@ -608,7 +607,7 @@ struct ChatView: View {
                         // 垫多了空一条，垫少了直接把打字框盖住（0826 两回都踩了）
                         VStack(spacing: 8) {
                             // 0902：迷你播放条退休，歌在放的时候是屏幕边上的小唱片（RootView 管）
-                            floatingInput
+                            AnyView(floatingInput)   // 1129 擦一层，整串类型浅一截（384 起栈撑爆崩溃）
                         }
                     }
                 }
@@ -2059,11 +2058,14 @@ struct ChatView: View {
                     }
                 }
                 if let pv = store.pendingVoice { voicePreviewCard(pv) }
-                if theme.isSugar {
-                    sugarComposerRow
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sugarDockHeight = $0 + 12 }
+                if theme.isTreehouse {
+                    if theme.isSugar {
+                        AnyView(sugarComposerRow
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sugarDockHeight = $0 + 12 })
+                    } else {
+                        AnyView(treehouseComposerRow)
+                    }
                 }
-                else if theme.isTreehouse { treehouseComposerRow }
                 else if theme.isMessages { messagesComposerRow } else { classicComposerBody }
             }
             .background {
@@ -2225,15 +2227,17 @@ struct ChatView: View {
                 }
             }
         } label: {
-            if composerTheme.isSugar {
-                SugarRoundLabel(systemName: "plus", gloss: SugarPalette.gloss(composerTheme))
-            } else if composerTheme.isTreehouse {
-                // 1009 树屋：光秃秃一个细加号，不垫玻璃圆（她成品里就是这样）
-                Image(systemName: "plus")
-                    .font(.system(size: 21, weight: .light))
-                    .foregroundColor(TreehouseInk.ink)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+            if composerTheme.isTreehouse {
+                // 1009 树屋：光秃秃一个细加号，不垫玻璃圆（她成品里就是这样）；1129 糖玻璃是亮面圆按钮
+                if composerTheme.isSugar {
+                    AnyView(SugarRoundLabel(systemName: "plus", gloss: SugarPalette.gloss(composerTheme)))
+                } else {
+                    AnyView(Image(systemName: "plus")
+                        .font(.system(size: 21, weight: .light))
+                        .foregroundColor(TreehouseInk.ink)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle()))
+                }
             } else {
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .medium))
@@ -5610,21 +5614,22 @@ struct MessageRow: View {
                     KakaoBubbleView(isUser: isUser, first: kakaoFirstBubble) { bubbleContents }
                 } else if theme.isPaper && !isUser {
                     bubbleContents.padding(.horizontal, 0).padding(.vertical, 2)
-                } else if theme.isSugar {
-                    // 1129 糖玻璃：12:42 那版果冻气泡（换成她给的粉 / 浅灰），九宫格图，形状一点不改
-                    SugarBubble(isUser: isUser) {
-                        VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
-                            bubbleContents
-                            if shouldShowMetaRow { metaRow }
-                        }
-                    }
                 } else if theme.isTreehouse {
                     // 1009 树屋：照她成品——实心，18 圆角、贴边那个角收成 5；他的白泡外面一圈很淡的墨线
                     // 1009 晚 她要的：一串最后那条，时间那一行收进气泡里（左下角，与正文左缘对齐），壁纸太杂放外面看不清。
                     // 顺移是白送的：showTime 由列表现算（isGroupTail 看下一条是不是同一个人），
                     // 她删掉最后一条，下一帧新的尾巴自己长出这一行。
                     // 1009 #3510 她：「我的时间戳是跟我最右边的文字对齐 陈璟跟最左边对齐」
-                    VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {   // #3511 时间和正文之间再空一丢丢（3 → 6）
+                    if theme.isSugar {
+                        // 1129 糖玻璃：12:42 那版果冻气泡（换成她给的粉 / 浅灰），九宫格图，形状一点不改
+                        AnyView(SugarBubble(isUser: isUser) {
+                            VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
+                                bubbleContents
+                                if shouldShowMetaRow { metaRow }
+                            }
+                        })
+                    } else {
+                    AnyView(VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {   // #3511 时间和正文之间再空一丢丢（3 → 6）
                         bubbleContents
                         if shouldShowMetaRow {
                             metaRow
@@ -5636,7 +5641,8 @@ struct MessageRow: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, BubblePadV.apply(9, bubblePadV))
                         .modifier(TreehouseBubbleFill(isUser: isUser, fill: isUser ? theme.bubbleUser : theme.bubbleAI,
-                                                      glass: MessagesPalette.thGlass))
+                                                      glass: MessagesPalette.thGlass)))
+                    }
                 } else {
                     bubbleContents
                         .padding(.horizontal, 14)
@@ -10636,13 +10642,18 @@ struct RecallPop: View {
 private struct EdgeFadeMaskModifier<M: View>: ViewModifier {
     let enabled: Bool
     let mask: M
+    var sugar = false
     // 0914 她报「顶栏和底部都坏了」：371de38 为了保住滚动位置改成任何主题都罩一层遮罩
     // （信息主题罩纯白＝等于没裁）。但只要罩了遮罩，内容就被丢进离屏图层，
     // iOS 26 的 scroll edge effect 和顶栏的毛玻璃材质一起失效——上面那行注释
     //「信息主题不罩遮罩，别挡系统效果」就是为这个写的。改回按主题罩；
     // 滚动位置改在 messageList 里用锚点补。
     @ViewBuilder func body(content: Content) -> some View {
-        if enabled { content.mask(mask) } else { content }
+        if sugar {
+            content.contentMargins(.horizontal, 14, for: .scrollContent)
+                .environment(\.colorScheme, .light)
+                .mask(mask)
+        } else if enabled { content.mask(mask) } else { content }
     }
 }
 
