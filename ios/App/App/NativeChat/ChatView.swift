@@ -1778,6 +1778,7 @@ struct ChatView: View {
         guard index < store.messages.count,
               let key = store.messages[index].photoBatchKey else { return [] }
         let turn = store.messages[index].turnID ?? ""
+        let herRound = store.messages[index].role == "user"
         var out: [Int] = []
         var i = index
         while i < store.messages.count, i - index < 80 {
@@ -1787,7 +1788,8 @@ struct ChatView: View {
             } else if !turn.isEmpty, let t = m.turnID, !t.isEmpty, t != turn {
                 break
             } else if turn.isEmpty {
-                break   // 没轮次号的照旧只认挨着的
+                // 1129 她这边没有轮次号：她这一轮（到他开口为止）夹着的字照样跳过，图都收进这批（后台 _chain_user_photo_group 给的同一组）
+                if !(herRound && m.role == "user") { break }
             }
             i += 1
         }
@@ -1815,11 +1817,15 @@ struct ChatView: View {
         guard index > 0, index < store.messages.count,
               let key = store.messages[index].photoBatchKey else { return false }
         let turn = store.messages[index].turnID ?? ""
+        let herRound = store.messages[index].role == "user"
         var i = index - 1
         while i >= 0, index - i <= 80 {
             let m = store.messages[i]
             if m.photoBatchKey == key { return true }
-            if turn.isEmpty { return false }
+            if turn.isEmpty {
+                if herRound && m.role == "user" { i -= 1; continue }   // 1129 她这一轮夹着的字跳过去
+                return false
+            }
             if let t = m.turnID, !t.isEmpty, t != turn { return false }
             i -= 1
         }
