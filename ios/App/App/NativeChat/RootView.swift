@@ -6,6 +6,8 @@ struct RootView: View {
     @State private var housePage: HouseDestination?
     @ObservedObject private var stickerMask = StickerMaskStore.shared   // 1016 贴纸打码
     @State private var activeCall: CallKind?
+    /// 1129 #6382 她：顶栏电话老误触——点了先问一句，按「打过去」才真拨（所有主题的电话键都走这里）
+    @State private var confirmCall = false
     /// 0902 一起听大卡缩成小唱片。故意不持久化：每次新开一起听都是展开的
     @State private var listenMinimized = false
     @State private var showHouseDrawer = false
@@ -95,6 +97,12 @@ struct RootView: View {
     var body: some View {
         ZStack(alignment: .top) {
             floatingHooks
+            // 1129 #6382 打电话先确认：单独挂在一个零尺寸视图上，不往主链上加修饰（主链太长编译器会算不动）
+            Color.clear.frame(width: 0, height: 0)
+                .alert("给\(UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟")打电话？", isPresented: $confirmCall) {
+                    Button("取消", role: .cancel) {}
+                    Button("打过去") { if activeCall == nil { activeCall = .outgoing } }
+                }
             ChatView(
                 thinkingEnabled: $thinkingEnabled,
                 thinkingKnown: thinkingKnown,
@@ -454,7 +462,7 @@ struct RootView: View {
                 HStack(alignment: .center, spacing: 5) {
                     TreehousePillButton()   // 1116 #5428 她：药盒入口放顶栏心跳左边
                     TreehouseBpmBadge(icon: treehouseIcon(TreehousePulseIcon(), TreehousePulseIcon.size))
-                    Button { activeCall = .outgoing } label: {
+                    Button { confirmCall = true } label: {
                         treehouseIcon(TreehousePhoneIcon(), TreehousePhoneIcon.size)
                             .frame(width: TreehousePhoneIcon.size.width + 12, height: 44).contentShape(Rectangle())
                     }
@@ -574,7 +582,7 @@ struct RootView: View {
                 HStack(alignment: .center, spacing: 0) {
                     // 0917 她要的「按钮少一点」：搜索、听歌的入口搬到侧边栏 Alcove 右边；
                     // 音符只在正在放歌时冒出来（放起来之后切歌还是一下到位），歌停了就缩回去。
-                    topBarControl("phone", size: 14) { activeCall = .outgoing }
+                    topBarControl("phone", size: 14) { confirmCall = true }
                     if listenMusic.nowPlaying != nil {
                         topBarControl("music.note", size: 14) { presentHouse(.music) }
                             .transition(.opacity.combined(with: .scale(scale: 0.7)))
@@ -666,7 +674,7 @@ struct RootView: View {
 
                 HStack(alignment: .center, spacing: 0) {
                     topBarControl("phone", size: 14) {
-                        activeCall = .outgoing
+                        confirmCall = true
                     }
                     if listenMusic.nowPlaying != nil {   // 0917 同上：放歌时才冒出来
                         topBarControl("music.note", size: 14) {
