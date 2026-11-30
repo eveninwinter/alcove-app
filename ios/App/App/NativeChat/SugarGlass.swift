@@ -29,7 +29,23 @@ enum SugarPalette {
                              border: hex(0x626262), fg: hex(0x2A2A2A), fgShadow: Color.white.opacity(0.6),
                              stripeA: hex(0x3A3A3A), stripeB: hex(0x8A8A8A))
 
-    static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? black : pink }
+    static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? black : day }
+    /// 白天那套按钮：她在外观里挑过色相就整套转到那个色相（1130 #6606），没挑过是原来的粉
+    static var day: Gloss {
+        guard let h = SugarHue.get(SugarHue.buttonKey) else { return pink }
+        let d = h - SugarHue.pinkHue
+        func t(_ c: Color) -> Color { SugarHue.rotate(c, by: d) }
+        return Gloss(g1: t(pink.g1), g2: t(pink.g2), g3: t(pink.g3), g4: t(pink.g4), border: t(pink.border), fg: pink.fg,
+                     fgShadow: t(pink.fgShadow), stripeA: t(pink.stripeA), stripeB: t(pink.stripeB))
+    }
+    /// 头像框（白边＋外面一圈细线＋影子）：没挑过＝原来的白边粉线；挑了色相＝白边换成那个色相的浅色、细线和影子跟着转
+    static var avatarRing: (ring: Color, line: Color, shadow: Color) {
+        let line = Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255)
+        let shadow = Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3)
+        guard let h = SugarHue.get(SugarHue.frameKey) else { return (.white, line, shadow) }
+        let d = h - SugarHue.pinkHue
+        return (SugarHue.rotate(pink.g1, by: d), SugarHue.rotate(line, by: d), SugarHue.rotate(shadow, by: d))
+    }
 
     /// 压在壁纸 / 玻璃上的字：名字 / 心跳 #5B4A55，模型那行 #9C8792；黑夜跟全屋按钮换成浅色（深色壁纸上看得清）
     static var name: Color { AlcoveAppearance.isDark ? hex(0xF4EEF2) : hex(0x5B4A55) }
@@ -60,6 +76,34 @@ enum SugarDepth {
         if v < 0.005 { UserDefaults.standard.removeObject(forKey: key(user: user, dark: dark)) }
         else { UserDefaults.standard.set(min(1, v), forKey: key(user: user, dark: dark)) }
         MessagesPalette.bump()
+    }
+}
+
+/// 1130 #6592 / #6606 她：聊天页按钮整体换颜色、头像框也能换；「不要做调色盘，色相的颜色没有调色盘那么多吧」——
+/// 只给一排色相点着挑。换法：原来那套粉（按钮四段渐变、描边、条纹，头像框的细线和影子）每个颜色只转色相，深浅和鲜艳程度一点不动，亮面的样子还是那个样子。
+/// 黑夜那套银黑按钮不跟着换。键挂在 msgColorSugar. 底下，壁纸方案按前缀一起存
+enum SugarHue {
+    static let buttonKey = "msgColorSugar.buttonHue"
+    static let frameKey = "msgColorSugar.frameHue"
+    static let pinkHue = 335.0   // 原来那套粉（FFA8CC）的色相
+    /// 一排色相，第一个就是原来的粉
+    static let hues: [Double] = [335, 5, 28, 48, 95, 150, 180, 205, 228, 255, 278, 305]
+    static func get(_ key: String) -> Double? {
+        guard let v = UserDefaults.standard.object(forKey: key) as? Double, abs(v - pinkHue) > 0.5 else { return nil }
+        return v
+    }
+    static func set(_ v: Double?, _ key: String) {
+        if let v, abs(v - pinkHue) > 0.5 { UserDefaults.standard.set(v, forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
+        MessagesPalette.bump()
+    }
+    /// 只转色相：饱和度、明度、透明度原样
+    static func rotate(_ c: Color, by deg: Double) -> Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(c).getHue(&h, saturation: &s, brightness: &b, alpha: &a) else { return c }
+        var nh = Double(h) + deg / 360
+        nh -= floor(nh)
+        return Color(hue: nh, saturation: Double(s), brightness: Double(b), opacity: Double(a))
     }
 }
 

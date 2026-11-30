@@ -432,9 +432,9 @@ struct RootView: View {
                     }
                     .frame(width: 36, height: 36)
                     .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
-                    .overlay(Circle().stroke(Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255), lineWidth: 1).padding(-0.5))
-                    .shadow(color: Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3), radius: 2, x: 0, y: 2)
+                    .overlay(Circle().strokeBorder(SugarPalette.avatarRing.ring, lineWidth: 2))
+                    .overlay(Circle().stroke(SugarPalette.avatarRing.line, lineWidth: 1).padding(-0.5))
+                    .shadow(color: SugarPalette.avatarRing.shadow, radius: 2, x: 0, y: 2)
                     .patWiggle()
                     VStack(alignment: .leading, spacing: 2) {
                         Text(UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟")

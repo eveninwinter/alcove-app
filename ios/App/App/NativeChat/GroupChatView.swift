@@ -198,7 +198,8 @@ struct GroupChatView: View {
     @FocusState private var focused: Bool
 
     /// 按钮白天粉、黑夜换黑亮面（跟主聊天糖玻璃一样，只认全屋那个按钮）
-    private var gloss: SugarPalette.Gloss { _ = themeName; return AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.pink }
+    @AppStorage(SugarHue.buttonKey) private var buttonHue = SugarHue.pinkHue   // 1130 #6606 按钮换色相
+    private var gloss: SugarPalette.Gloss { _ = themeName; _ = buttonHue; return AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.day }
     private static let cardTop: CGFloat = 44
 
     var body: some View {
@@ -446,8 +447,10 @@ struct GroupChatView: View {
 struct GroupAvatar: View {
     let who: String
     var size: CGFloat = 34
+    @AppStorage(SugarHue.frameKey) private var frameHue = SugarHue.pinkHue   // 1130 #6606 头像框换色时重画
 
     var body: some View {
+        let _ = frameHue
         Group {
             if let img = GroupLook.avatar(who) {
                 Image(uiImage: img).resizable().scaledToFill()
@@ -460,9 +463,9 @@ struct GroupAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
-        .overlay(Circle().stroke(Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255), lineWidth: 1).padding(-0.5))
-        .shadow(color: Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3), radius: 2, x: 0, y: 2)
+        .overlay(Circle().strokeBorder(SugarPalette.avatarRing.ring, lineWidth: 2))
+        .overlay(Circle().stroke(SugarPalette.avatarRing.line, lineWidth: 1).padding(-0.5))
+        .shadow(color: SugarPalette.avatarRing.shadow, radius: 2, x: 0, y: 2)
     }
 }
 

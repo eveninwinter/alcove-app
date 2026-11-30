@@ -9043,7 +9043,7 @@ struct TreehouseContextLine: View {
         if sugar {
             SugarContextBar(ratio: ratio,
                             text: window > 0 ? "\(short(used)) / \(short(window))" : "",
-                            gloss: AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.pink)
+                            gloss: AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.day)
                 .task(id: room) {
                     while !Task.isCancelled {
                         await load()
@@ -11409,9 +11409,11 @@ final class EmojiCatalog: ObservableObject {
 /// 1128 #6300 树屋：她那一轮第一个气泡上面、时间旁边的头像。大小、描边、阴影跟顶栏陈璟那颗一样（RootView 36 点）
 struct TreehouseUserAvatar: View {
     @AppStorage("userAvatarDataURL") private var userAvatar = ""
+    @AppStorage(SugarHue.frameKey) private var frameHue = SugarHue.pinkHue   // 1130 #6606 头像框换色时重画
     var size: CGFloat = 36
 
     var body: some View {
+        let _ = frameHue
         Group {
             if let img = Self.decode(userAvatar) {
                 Image(uiImage: img).resizable().scaledToFill()
@@ -11425,13 +11427,13 @@ struct TreehouseUserAvatar: View {
         .overlay {
             // 1129 #6460 她：糖玻璃下她的头像也要框——跟顶栏陈璟那颗同一套（白边 2＋外面一圈淡粉＋粉影）
             if AlcoveAppearance.sugarActive {
-                Circle().strokeBorder(Color.white, lineWidth: 2)
-                    .overlay(Circle().stroke(Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255), lineWidth: 1).padding(-0.5))
+                Circle().strokeBorder(SugarPalette.avatarRing.ring, lineWidth: 2)
+                    .overlay(Circle().stroke(SugarPalette.avatarRing.line, lineWidth: 1).padding(-0.5))
             } else {
                 Circle().stroke(TreehouseInk.ink.opacity(0.06), lineWidth: 1)
             }
         }
-        .shadow(color: AlcoveAppearance.sugarActive ? Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3) : TreehouseInk.ink.opacity(0.18),
+        .shadow(color: AlcoveAppearance.sugarActive ? SugarPalette.avatarRing.shadow : TreehouseInk.ink.opacity(0.18),
                 radius: AlcoveAppearance.sugarActive ? 2 : 5, x: 0, y: AlcoveAppearance.sugarActive ? 2 : 4)
         .allowsHitTesting(false)
     }

@@ -964,6 +964,8 @@ private struct NativeSettingsView: View {
     @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0   // 1010 #3584 壁纸模糊
     @AppStorage(SugarCardFog.dayKey) private var sugarCardFogDay = SugarCardFog.standard     // 1129 #6465 糖玻璃玻璃卡磨砂
     @AppStorage(SugarCardFog.nightKey) private var sugarCardFogNight = SugarCardFog.standard // #6483 白天黑夜各一档
+    @AppStorage(SugarHue.buttonKey) private var sugarButtonHue = SugarHue.pinkHue   // 1130 #6606 按钮整体换色相
+    @AppStorage(SugarHue.frameKey) private var sugarFrameHue = SugarHue.pinkHue     // 1130 #6606 头像框换色相
     @State private var aiPhoto: PhotosPickerItem?
     @State private var userPhoto: PhotosPickerItem?
     @State private var wallPhoto: PhotosPickerItem?
@@ -1677,6 +1679,8 @@ private struct NativeSettingsView: View {
                             Text("雾").font(.system(size: 10)).foregroundColor(theme.textDim)
                         }
                         .padding(.top, 4)
+                        sugarHueRow("按钮颜色", key: SugarHue.buttonKey, current: sugarButtonHue, frame: false)
+                        sugarHueRow("头像框", key: SugarHue.frameKey, current: sugarFrameHue, frame: true)
                     }
                 } }
                 if page == .services { section("服务") {
@@ -2281,6 +2285,33 @@ private struct NativeSettingsView: View {
             WallSchemes.syncActiveImage(themeName)   // 1120 记进当前方案
             wallStamp = Date().timeIntervalSince1970
         }
+    }
+
+    /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」——一排色相点着挑，第一个是原来的样子。
+    /// 按钮格子画按钮那个粉转过去的颜色；头像框格子画框的颜色（第一个是原来的白边粉线）。黑夜的银黑按钮不跟着换
+    private func sugarHueRow(_ title: String, key: String, current: Double, frame: Bool) -> some View {
+        HStack(spacing: 9) {
+            Text(title).font(.system(size: 13))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(SugarHue.hues, id: \.self) { h in
+                        let d = h - SugarHue.pinkHue
+                        let on = abs(current - h) < 0.5
+                        Button { SugarHue.set(h, key) } label: {
+                            Circle()
+                                .fill(frame ? (d == 0 ? Color.white : SugarHue.rotate(SugarPalette.pink.g1, by: d))
+                                            : SugarHue.rotate(SugarPalette.pink.g2, by: d))
+                                .overlay(Circle().stroke(SugarHue.rotate(SugarPalette.pink.border, by: d), lineWidth: 1))
+                                .frame(width: 24, height: 24)
+                                .padding(3)
+                                .overlay(Circle().stroke(on ? theme.text.opacity(0.55) : Color.clear, lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private func resetWallpaper() {
