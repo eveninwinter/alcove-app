@@ -192,7 +192,9 @@ final class AlcoveNotify: NSObject, UNUserNotificationCenterDelegate {
     func setup() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        #if !targetEnvironment(simulator)   // 模拟器分支：别弹「允许通知」把截图压暗
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        #endif
         // 0829 任务#1130：长按横幅直接回复
         let reply = UNTextInputNotificationAction(
             identifier: "alcove_reply", title: "回复",
