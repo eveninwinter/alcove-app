@@ -1353,7 +1353,26 @@ struct ChatView: View {
                 EmptyView()     // 胶囊在上面时间那一格已经画了
             } else if message.msgType == "api_error" {
                 // 1120 #5844 她：撞闸那一大段英文报错换成一句话＋一行能复制的，复制了发给他就能接着说
-                ApiErrorLine(isDark: theme.isDark && !theme.isKakao)
+                // 1130 她：多选删除的时候这一行也能勾、能删（跟气泡一样只从页面上收走）
+                if paragraphSelectionMode {
+                    let on = selectedParagraphIDs.contains(message.uid)
+                    Button {
+                        if on { selectedParagraphIDs.remove(message.uid) } else { selectedParagraphIDs.insert(message.uid) }
+                    } label: {
+                        HStack(alignment: .center, spacing: 8) {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 20, weight: .regular))
+                                .foregroundColor(on ? theme.fyAccent : theme.textDim)
+                                .frame(width: 28, height: 44)
+                            ApiErrorLine(isDark: theme.isDark && !theme.isKakao).allowsHitTesting(false)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ApiErrorLine(isDark: theme.isDark && !theme.isKakao)
+                }
             } else if message.msgType == "pat_outgoing" || message.msgType == "pat_incoming" || message.msgType == "notice" {
                 // 0827 拍一拍：居中一行小字。她拍我常规、我拍她加粗，黑底白底各一套灰
                 PatLine(text: message.text,
