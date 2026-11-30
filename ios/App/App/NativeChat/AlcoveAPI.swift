@@ -848,25 +848,20 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
     static let sugarDetourKey = "appDiagSugarDetour"
     private static func safeModeIfLastLaunchStuck() {
         let d = UserDefaults.standard
-        let theme = d.string(forKey: AlcoveAppearance.themeKey) ?? ""
-        // 1130 #6490 糖玻璃冷启动卡在「回家中」的根子还没抓到；她试过「天使主题开门、进来再换糖玻璃」是好的——
-        // 那就每次开门都这么绕一下：先换成天使主题开，消息列表出来了（mark rendered）再自动换回糖玻璃。根子修好后删掉这段
-        if AlcoveAppearance.family(of: theme) == "sugar", !d.bool(forKey: probeDoneKey) {
-            // 探针只跑这一次：这回不绕路，让它照原样开，卡住了 12 秒后自己救回来
-            d.set(true, forKey: probeDoneKey)
-            probing = true
-            d.set(false, forKey: launchOKKey)
-            return
+        var theme = d.string(forKey: AlcoveAppearance.themeKey) ?? ""
+        // 1130 根子修了（ChatView 玻璃卡等记录到了再挂），每次开门都绕路那段删了，开门就是糖玻璃。
+        // 老包绕路绕到一半（停在天使主题、还记着要换回糖玻璃）：直接换回去
+        if let back = d.string(forKey: sugarDetourKey), AlcoveAppearance.family(of: theme) == "treehouse",
+           AlcoveAppearance.family(of: back) == "sugar" {
+            d.set(back, forKey: AlcoveAppearance.themeKey)
+            theme = back
         }
-        if AlcoveAppearance.family(of: theme) == "sugar" {
-            d.set(theme, forKey: sugarDetourKey)
-            d.set(AlcoveAppearance.isDark(theme) ? "treehouse-dark" : "treehouse", forKey: AlcoveAppearance.themeKey)
-            d.set(false, forKey: launchOKKey)
-            return
-        }
+        d.removeObject(forKey: sugarDetourKey)
+        // 只留保命：万一上一次又没画出消息，这一次先用天使主题开，消息出来了自动换回糖玻璃，并报一声
         if d.object(forKey: launchOKKey) != nil, !d.bool(forKey: launchOKKey),
            AlcoveAppearance.family(of: theme) == "sugar" {
             let dark = AlcoveAppearance.isDark(theme)
+            d.set(theme, forKey: sugarDetourKey)
             d.set(dark ? "treehouse-dark" : "treehouse", forKey: AlcoveAppearance.themeKey)
             shared.q.async { shared.send(["kind": "safe_mode", "from_theme": theme]) }
         }

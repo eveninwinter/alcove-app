@@ -174,7 +174,12 @@ struct ChatView: View {
                     .measuresFrostedWall($frostedWall)
                     .ignoresSafeArea()
 
-                if theme.isSugar {
+                if theme.isSugar && !store.loading {
+                    // ‼️1130 #6492–#6508 糖玻璃冷启动卡在「回家中」的根子（云端模拟器复现、对照验过）：开门那一秒，玻璃卡的边距在 body 里
+                    // 现场去问 key window 的 safeAreaInsets（Self.topSafeInset / bottomSafeInset），窗口还没搭完，一问聊天页就「聋了」，
+                    // 画完头两下再也不重画（记录到了、换主题都听不见），主线程照样活着。边距写成常数（不问窗口）或者玻璃卡等记录到了再挂，都好了。
+                    // 用后者：转圈那两三秒只露壁纸，记录一到玻璃卡跟消息一起上（那时窗口早搭完，进来再换糖玻璃一直是好的）。
+                    // 以后别在聊天页开门那一下的 body 里问 UIKit 窗口要尺寸
                     // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
                     // 1129 #6457 顶栏又往上、底栏往下，卡上沿 +58 → +44，卡跟底栏的缝 20 → 10（sugarDockHeight 已含 12）
                     AnyView(SugarGlassCard()

@@ -464,6 +464,13 @@ enum WallSchemes {
         return exact + all.filter { k in prefixes.contains { k.hasPrefix($0) } }
     }
 
+    private static func sameLook(_ a: Data, _ b: Data?) -> Bool {
+        guard let b else { return false }
+        guard let da = (try? PropertyListSerialization.propertyList(from: a, format: nil)) as? NSDictionary,
+              let db = (try? PropertyListSerialization.propertyList(from: b, format: nil)) as? NSDictionary else { return a == b }
+        return da.isEqual(db)
+    }
+
     private static func captureLook(_ themeName: String) -> Data? {
         var dict: [String: Any] = [:]
         for k in managedKeys(themeName) {
@@ -528,7 +535,8 @@ enum WallSchemes {
         var items = list(themeName)
         guard let id = activeID(themeName), let i = items.firstIndex(where: { $0.id == id }) else { return }
         AppDiag.count("方案自动存·检查")
-        guard let look = captureLook(themeName), look != items[i].look else { return }   // 没变就不写，免得自己触发自己
+        // 1130 探针抓到：原来比的是存下来的那串字节，字典每次排的顺序不一样，内容没变也当成变了，每两秒自己存一遍没完没了。改成比内容（模拟器验过不再自己写）
+        guard let look = captureLook(themeName), !sameLook(look, items[i].look) else { return }   // 没变就不写，免得自己触发自己
         AppDiag.count("方案自动存·写入")
         items[i].look = look
         save(items, themeName)
