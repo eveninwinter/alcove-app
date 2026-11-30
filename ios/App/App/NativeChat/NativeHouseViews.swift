@@ -2437,7 +2437,7 @@ private struct BubbleAppearanceSettingsView: View {
                 swapSidesButton
             }
             Text(chatTheme.isSugar
-                 ? "糖玻璃的颜色单独存一套，白天黑夜一样（按月亮只换按钮）；气泡换色只换颜色，形状、高光、边框的明暗不动；每项的默认只恢复该项。"
+                 ? "糖玻璃的颜色单独存一套，白天、黑夜各一套，跟全屋的日夜开关走；气泡换色只换颜色，形状、高光、边框的明暗不动；每项的默认只恢复该项。"
                  : chatTheme.isTreehouse
                  ? "Sanctus 的气泡与颜色跟信息主题分开存；白天、黑夜各一套，跟全屋的日夜开关走；每项的默认只恢复该项。"
                  : "预设一点就换；「自定义」里有色轮和吸管，可以直接从壁纸上吸颜色；每项的「默认」只回这一项。夜里、白天各存一套，跟全屋的日夜开关走；普通、玻璃也各一套。现在调的是\(bubbleGlass ? "玻璃" : "普通")·\(chatTheme.isDark ? "夜里" : "白天")这套")
@@ -2697,6 +2697,10 @@ private struct BubbleAppearanceSettingsView: View {
     /// 玻璃气泡不带颜色，「我的气泡」「他的气泡」两项藏起来
     private var paletteItems: [MessagesPalette.Item] {
         // 树屋是实心气泡，没有玻璃那回事；时间戳不单独调了，跟着两边正文的 80% 走（#3511），所以少这一项
+        // 1130 她截图：糖玻璃里没有气泡颜色——糖玻璃挂在树屋骨架上，被树屋的「玻璃气泡」开关一并藏了。糖玻璃的气泡是果冻图，跟那个开关无关，两项一直露着
+        if chatTheme.isSugar {
+            return MessagesPalette.Item.allCases.filter { $0 != .timestamp }
+        }
         if chatTheme.isTreehouse {
             return MessagesPalette.Item.allCases.filter { $0 != .timestamp && !(thGlass && ($0 == .bubbleUser || $0 == .bubbleAI)) }
         }

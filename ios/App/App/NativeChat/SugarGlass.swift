@@ -23,8 +23,10 @@ enum SugarPalette {
     static let pink = Gloss(g1: hex(0xFFC6DD), g2: hex(0xFFA8CC), g3: hex(0xFA8BBB), g4: hex(0xFFA3C8),
                             border: hex(0xEE88B3), fg: .white, fgShadow: Color(red: 190/255, green: 70/255, blue: 120/255, opacity: 0.35),
                             stripeA: hex(0xFF8DBF), stripeB: hex(0xFFB8D6))
-    static let black = Gloss(g1: hex(0xF4F4F4), g2: hex(0xDCDCDC), g3: hex(0xC2C2C2), g4: hex(0xD8D8D8),
-                             border: hex(0x9A9A9A), fg: hex(0x2A2A2A), fgShadow: Color.white.opacity(0.6),
+    // 1130 #6517–6520 她：黑夜灰按钮暗一点、别雾蒙蒙——照她点头那张（截图上按 255·(x/255)^1.9 压中间调、顶上白高光不动）：
+    // 原 F4 / DC / C2 / D8、描边 9A → EA / C1 / 98 / BA、描边 62
+    static let black = Gloss(g1: hex(0xEAEAEA), g2: hex(0xC1C1C1), g3: hex(0x989898), g4: hex(0xBABABA),
+                             border: hex(0x626262), fg: hex(0x2A2A2A), fgShadow: Color.white.opacity(0.6),
                              stripeA: hex(0x3A3A3A), stripeB: hex(0x8A8A8A))
 
     static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? black : pink }
@@ -287,18 +289,22 @@ struct SugarGlassCard: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let _ = themeName
         let _ = AppDiag.count("玻璃卡重画")
-        let fog = min(1, max(0, AlcoveAppearance.isDark ? nightFog : dayFog))
+        let night = AlcoveAppearance.isDark
+        let fog = min(1, max(0, night ? nightFog : dayFog))
         // 1129 #6485 她：「选了内框全透应该是清晰的，但是还是模糊的」——里面拿没糊过的原图自己糊（不吃外面那层壁纸模糊），
         // 刻度从 0 起：最左＝不糊、不盖白；默认 0.235 ≈ 糊 11 点、白 0.13，跟原来那档一样
-        FrostedWallLens(fog: fog, night: false,
+        // 1130 她截图：「夜晚的玻璃卡片没变色，还有一些地方有光边」→ #6514「不要遮罩，我说了不要白边」→ 她发回 1129 12:08 第一版预览
+        //（外圈壁纸·内圈磨砂）「这是你之前做的」：黑夜照那版——磨砂跟白天一样（不额外盖黑），只留一根 1 点的淡白细线，
+        // 后来加的那圈 1.5 点亮白边、里面那道白晕、外面那根粉线都不要
+        FrostedWallLens(fog: fog, night: false,   // night 传 true 会盖黑（FrostTint 黑夜默认黑），她不要
                         radiusOverride: Int((fog * 47).rounded()), tintOverride: fog * 0.55)
             .environment(\.chatWallpaperDescriptor, raw ?? descriptor)
             .clipShape(shape)
-            .overlay(shape.inset(by: 1.5).stroke(Color.white.opacity(0.22), lineWidth: 1))
-            .overlay(shape.inset(by: 2).stroke(Color.white.opacity(0.35), lineWidth: 6).blur(radius: 5).clipShape(shape))
-            .overlay(shape.strokeBorder(Color.white.opacity(0.88), lineWidth: 1.5))
-            .overlay(shape.stroke(Color(red: 150/255, green: 105/255, blue: 125/255, opacity: 0.16), lineWidth: 1).padding(-0.5))
-            .environment(\.colorScheme, .light)
+            .overlay(shape.inset(by: 1.5).stroke(Color.white.opacity(night ? 0 : 0.22), lineWidth: 1))
+            .overlay(shape.inset(by: 2).stroke(Color.white.opacity(night ? 0 : 0.35), lineWidth: 6).blur(radius: 5).clipShape(shape))
+            .overlay(shape.strokeBorder(Color.white.opacity(night ? 0.45 : 0.88), lineWidth: night ? 1 : 1.5))
+            .overlay(shape.stroke(Color(red: 150/255, green: 105/255, blue: 125/255, opacity: night ? 0 : 0.16), lineWidth: 1).padding(-0.5))
+            .environment(\.colorScheme, night ? .dark : .light)
     }
 }
 
