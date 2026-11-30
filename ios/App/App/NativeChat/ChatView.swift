@@ -1765,7 +1765,6 @@ struct ChatView: View {
         if m.reminderCard != nil { return false }   // 1002 单独一行，上面那串够长了，别再让编译器算超时
         if m.embroideryCard != nil { return false }
         if m.locationCard != nil { return false }   // 1008 位置卡
-        if m.keepsakeCard != nil { return false }   // 1114 泡泡卡
         if m.sceneCard != nil { return false }      // 1117 那几场卡
         if m.kitchenCard != nil { return false }    // 1118 晴岛厨房卡
         if m.barCard != nil { return false }        // 1118 晴岛调酒卡
@@ -5024,7 +5023,6 @@ struct MessageRow: View {
             || msg.insideText != nil || msg.pondCard != nil || msg.memoryCard != nil || msg.reminderCard != nil
             || msg.postcardCard != nil || msg.earsCard != nil || msg.letterCard != nil
             || msg.islandSummary != nil   // 1025 晴岛小手机卡
-            || msg.keepsakeCard != nil    // 1114 泡泡卡
     }
 
     var body: some View {
@@ -5123,9 +5121,6 @@ struct MessageRow: View {
                     WorkDeliveryMessageCard(card: work, theme: cardTheme)
                 } else if let album = msg.albumSavedCard {
                     AlbumSavedMessageCard(batch: album, theme: cardTheme)
-                } else if let ks = msg.keepsakeCard {
-                    KeepsakeChatMessageCard(card: ks)
-                        .frame(maxWidth: .infinity)
                 } else if let sc = msg.sceneCard {
                     SceneChatMessageCard(card: sc)
                         .frame(maxWidth: .infinity)

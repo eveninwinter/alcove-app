@@ -9,6 +9,12 @@ final class ChatStore: ObservableObject {
     @Published var messages: [ChatMessage] = [] {
         didSet {
             guard !reorderingCards else { return }
+            // 1130 #6623 泡泡整个删了：以前他封泡留在记录里的那几张小卡不再画（记录本身不动）
+            if messages.contains(where: { $0.text.contains("[KEEPSAKE_CARD]") }) {
+                reorderingCards = true
+                messages = messages.filter { !$0.text.contains("[KEEPSAKE_CARD]") }
+                reorderingCards = false
+            }
             let r = Self.cardsFirst(messages)
             if r.count == messages.count, zip(r, messages).contains(where: { $0.uid != $1.uid }) {
                 reorderingCards = true
@@ -1469,10 +1475,7 @@ final class ChatStore: ObservableObject {
         let ordered = selected.sorted { $0.ts < $1.ts }
         guard !ordered.isEmpty else { return }
         Task {
-            // 1114 泡泡：多选存成一段＝一颗泡，存好直接弹它的纸卡，写前情、叫他写经过、在底下说一句
-            if let id = (try? await AlcoveAPI.favoriteAdd(ordered)) ?? nil {
-                NotificationCenter.default.post(name: .alcoveOpenKeepsake, object: id)
-            }
+            _ = try? await AlcoveAPI.favoriteAdd(ordered)   // 1130 #6623 泡泡删了：存一段就是普通收藏，不再弹纸卡
         }
     }
 
