@@ -47,10 +47,9 @@ enum SugarPalette {
 
 /// 1130 #6591 她：「每个色系都只有一种，调节不了颜色深浅」。c9218af 让选的色连深浅一起吃，#6594 她：「特别丑，跟换色相的感觉完全不一样」
 /// ——深色、艳色直接成了实心塑料。改回：颜色照旧只换色调（果冻的淡和亮还在），深浅单独一根滑杆往深里压。
-/// 压法：先把原来的气泡整体乘暗，再盖她选的色调（.color），所以压深了颜色还是那个颜色，不会发脏。
+/// 压法在 SugarBubbleBack.deep（#6595–6605 一张张对过图定的）。
 /// 白天黑夜各一套，存在 msgColorSugar(.Night).depthUser / depthAI 底下，壁纸方案按前缀一起存
 enum SugarDepth {
-    static let maxDarken = 0.85   // 拉到头：亮度剩 15%，灰就成了近黑
     static func key(user: Bool, dark: Bool = AlcoveAppearance.isDark) -> String {
         (dark ? "msgColorSugarNight." : "msgColorSugar.") + (user ? "depthUser" : "depthAI")
     }
@@ -279,25 +278,83 @@ struct SugarBubbleBack: View {
             let border = isUser ? Self.c(0xC0A0B4) : Self.c(0xBCB5BA)
             let band = isUser ? Self.c(0xD8BACB) : Self.c(0xD9D5D8)
             let rim = isUser ? Self.c(0xFFF0FC) : Color.white
-            ZStack {
-                shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
+            if depth > 0 {
+                let d = Self.deep(isUser: isUser, tint: tint, depth: depth)
+                let deepStops = d.stops.map { (f, col) -> Gradient.Stop in
+                    let y = f < 0.5 ? f * 2 * r : h - (1 - f) * 2 * r
+                    return .init(color: col, location: min(1, max(0, y / total)))
+                }
                 ZStack {
-                    shape.stroke(rim.opacity(0.9), lineWidth: 5)
-                    shape.stroke(band, lineWidth: 2.4)
+                    shape.fill(LinearGradient(stops: deepStops, startPoint: .top, endPoint: .bottom))
+                    // 两头那圈、贴边细线：在底下原有的颜色上提亮 / 压暗一点（#6600 盖死颜色会把高光两头切出缺口）
+                    ZStack {
+                        shape.stroke(Color.white.opacity(0.108), lineWidth: 5)
+                        shape.stroke(Color.black.opacity(0.1), lineWidth: 2.4)
+                    }
+                    .mask(rimMask)
+                    .clipShape(shape)
+                    shape.stroke(d.border, lineWidth: 2).clipShape(shape)
                 }
-                .mask(rimMask)
                 .clipShape(shape)
-                shape.stroke(border, lineWidth: 2).clipShape(shape)
-                if depth > 0 {
-                    shape.fill(Color(white: 1 - SugarDepth.maxDarken * depth)).blendMode(.multiply)
+            } else {
+                ZStack {
+                    shape.fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
+                    ZStack {
+                        shape.stroke(rim.opacity(0.9), lineWidth: 5)
+                        shape.stroke(band, lineWidth: 2.4)
+                    }
+                    .mask(rimMask)
+                    .clipShape(shape)
+                    shape.stroke(border, lineWidth: 2).clipShape(shape)
                 }
+                .overlay { if let tint { tint.blendMode(.color) } }
+                .compositingGroup()
+                .clipShape(shape)
             }
-            // 压深了再把色调盖回去；她的粉没换过色也要盖，不然乘暗的粉发灰
-            .overlay { if let t = tint ?? (depth > 0 && isUser ? Self.c(0xF4DAE8) : nil) { t.blendMode(.color) } }
-            .compositingGroup()
-            .clipShape(shape)
         }
         .allowsHitTesting(false)
+    }
+
+    // MARK: 深浅（1130 #6594–6605，照她点头的 /root/workroom/attachments/sugar-depth-1130k.jpg 一比一）
+    // 第一排那套（顶上那道光、底下那条亮线、暗边）位置和形状一点不动，整套跟着身子一起变深：
+    // 身子＝她选的色调压到这个深浅；原图比身子中段亮的地方＝高光，用身子色往白掺（#6603 别太淡；#6604 拉得很深时收一点，不然黑底上一道亮线）；
+    // 比中段暗的地方按比例乘暗；外边框＝身子色深一档（#6599 高光、边框都要跟着深浅走，#6597 两头不许冒白光）
+    private typealias RGB = (r: Double, g: Double, b: Double)
+    private static func rgb(_ v: UInt32) -> RGB {
+        (Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+    }
+    private static func rgb(_ c: Color) -> RGB {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a) else { return (0.92, 0.92, 0.92) }
+        return (min(1, max(0, Double(r))), min(1, max(0, Double(g))), min(1, max(0, Double(b))))
+    }
+    private static func lum(_ c: RGB) -> Double { 0.3 * c.r + 0.59 * c.g + 0.11 * c.b }
+    private static func color(_ c: RGB) -> Color { Color(red: c.r, green: c.g, blue: c.b) }
+    /// 换亮度、留色调（跟 blendMode(.color) 同一套算法：SetLum + ClipColor）
+    private static func setLum(_ c: RGB, _ l: Double) -> RGB {
+        let d = l - lum(c)
+        var v = [c.r + d, c.g + d, c.b + d]
+        let L = lum((v[0], v[1], v[2])), n = v.min()!, x = v.max()!
+        if n < 0 { v = v.map { L + ($0 - L) * L / max(1e-6, L - n) } }
+        if x > 1 { v = v.map { L + ($0 - L) * (1 - L) / max(1e-6, x - L) } }
+        return (min(1, max(0, v[0])), min(1, max(0, v[1])), min(1, max(0, v[2])))
+    }
+
+    private static func deep(isUser: Bool, tint: Color?, depth: Double) -> (stops: [(CGFloat, Color)], border: Color) {
+        let src = isUser ? her : him
+        let mid = lum(rgb(src.min { abs($0.0 - 0.5) < abs($1.0 - 0.5) }!.1))   // 身子中段
+        let base = tint.map { rgb($0) } ?? rgb(isUser ? 0xF4DAE8 : 0xEBEBEB)
+        let body = setLum(base, mid * (1 - 0.9 * pow(depth, 1.5)))           // 开头走得慢：30 只浅浅压一档（#6601）
+        // 高光往白掺多少：30 起 0.6，过一半越深越收；0～30 从原图的纯白慢慢过渡过来，刚拉的时候不跳
+        let k = depth < 0.3 ? 1 - 0.4 * depth / 0.3 : 0.6 * (1 - 0.45 * pow(max(0, (depth - 0.5) / 0.5), 1.2))
+        let hl: RGB = (body.r + (1 - body.r) * k, body.g + (1 - body.g) * k, body.b + (1 - body.b) * k)
+        let stops = src.map { (f, v) -> (CGFloat, Color) in
+            let l = lum(rgb(v))
+            let a = min(1, max(0, (l - mid) / (1 - mid)))   // 比中段亮多少＝高光有多实
+            let sh = min(1, l / mid)                        // 比中段暗多少＝乘暗多少
+            return (f, color((body.r * sh * (1 - a) + hl.r * a, body.g * sh * (1 - a) + hl.g * a, body.b * sh * (1 - a) + hl.b * a)))
+        }
+        return (stops, color((body.r * 0.7, body.g * 0.7, body.b * 0.7)))
     }
 }
 
