@@ -9966,6 +9966,8 @@ struct AudioBubble: View {
     }
     // 转文字跟正文一样吃全局字体（她 0924 定的「字体全局，哪个主题都吃」）；换了字体这里跟着重画
     @ObservedObject private var packs = KakaoPackStore.shared
+    @AppStorage(BubblePadV.key) private var bubblePadV = 0.0   // 1130 糖玻璃语音条的上下留白跟正文气泡一样
+    @AppStorage(MessagesPalette.stampKey) private var paletteStamp = 0.0   // 调气泡颜色 / 深浅时跟着重画
 
     /// 10 条起步，每秒多一条，封顶 30——一条 4.5pt，最长约 135pt 的波纹，气泡不会撑爆
     /// 0912 她要能拖进度，短语音太窄对不准：起步 10 → 13 条（她说只加宽一点点）
@@ -10002,6 +10004,14 @@ struct AudioBubble: View {
                 // 0925 她要的：Kakao 下语音条也套包里的气泡图，跟正文一样，字离四边按包里写的来。
                 // 带图案的 01 那张还是只给一串里第一条真说话的气泡（0924 她定的规矩），语音一律用 02
                 KakaoBubbleView(isUser: isUser, first: false) { card(kakao: true) }
+            } else if theme.isSugar {
+                // 1130 她：「语音气泡跟着聊天气泡走啊」——糖玻璃下语音条也套果冻气泡，颜色、深浅、上下留白、字号都跟正文气泡同一套设置
+                // （card 用 kakao 那种不垫四边的版本，四边由 SugarBubble 垫）
+                SugarBubble(isUser: isUser,
+                            tint: MessagesPalette.thStored(isUser ? .bubbleUser : .bubbleAI),
+                            depth: SugarDepth.get(user: isUser),
+                            padV: BubblePadV.apply(7, bubblePadV),
+                            fontSize: fontSize) { card(kakao: true) }
             } else if theme.isTreehouse {
                 card(kakao: false)
                     .modifier(TreehouseBubbleFill(isUser: isUser, fill: isUser ? theme.bubbleUser : theme.bubbleAI,
