@@ -291,15 +291,16 @@ struct SugarGlassCard: View {
         let fog = min(1, max(0, night ? nightFog : dayFog))
         // 1129 #6485 她：「选了内框全透应该是清晰的，但是还是模糊的」——里面拿没糊过的原图自己糊（不吃外面那层壁纸模糊），
         // 刻度从 0 起：最左＝不糊、不盖白；默认 0.235 ≈ 糊 11 点、白 0.13，跟原来那档一样
-        // 1130 她截图：「夜晚的玻璃卡片没变色，还有一些地方有光边」→ #6514「不要遮罩，我说了不要白边」：
-        // 黑夜什么都不盖（不盖白雾、也不盖黑），就是糊过的壁纸本身；一圈白边、里面那道白晕、外面那根粉线全不要
-        FrostedWallLens(fog: fog, night: night,
-                        radiusOverride: Int((fog * 47).rounded()), tintOverride: night ? 0 : fog * 0.55)
+        // 1130 她截图：「夜晚的玻璃卡片没变色，还有一些地方有光边」→ #6514「不要遮罩，我说了不要白边」→ 她发回 1129 12:08 第一版预览
+        //（外圈壁纸·内圈磨砂）「这是你之前做的」：黑夜照那版——磨砂跟白天一样（不额外盖黑），只留一根 1 点的淡白细线，
+        // 后来加的那圈 1.5 点亮白边、里面那道白晕、外面那根粉线都不要
+        FrostedWallLens(fog: fog, night: false,   // night 传 true 会盖黑（FrostTint 黑夜默认黑），她不要
+                        radiusOverride: Int((fog * 47).rounded()), tintOverride: fog * 0.55)
             .environment(\.chatWallpaperDescriptor, raw ?? descriptor)
             .clipShape(shape)
             .overlay(shape.inset(by: 1.5).stroke(Color.white.opacity(night ? 0 : 0.22), lineWidth: 1))
             .overlay(shape.inset(by: 2).stroke(Color.white.opacity(night ? 0 : 0.35), lineWidth: 6).blur(radius: 5).clipShape(shape))
-            .overlay(shape.strokeBorder(Color.white.opacity(night ? 0 : 0.88), lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.white.opacity(night ? 0.45 : 0.88), lineWidth: night ? 1 : 1.5))
             .overlay(shape.stroke(Color(red: 150/255, green: 105/255, blue: 125/255, opacity: night ? 0 : 0.16), lineWidth: 1).padding(-0.5))
             .environment(\.colorScheme, night ? .dark : .light)
     }
