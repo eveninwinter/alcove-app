@@ -130,7 +130,7 @@ enum SugarHue {
     static func grayGloss(_ p: Color) -> SugarPalette.Gloss {
         let b = SugarPalette.black, k = lum(p) / lum(b.g2)
         func t(_ c: Color) -> Color { Color(white: min(1, lum(c) * k)) }
-        let light = lum(p) > 0.5
+        let light = lum(p) > 0.65   // 深灰（8E8E93）上也用白字
         return SugarPalette.Gloss(g1: t(b.g1), g2: t(b.g2), g3: t(b.g3), g4: t(b.g4), border: t(b.border),
                                   fg: light ? b.fg : .white, fgShadow: light ? Color.white.opacity(0.6) : Color.black.opacity(0.35),
                                   stripeA: t(b.stripeA), stripeB: t(b.stripeB))
