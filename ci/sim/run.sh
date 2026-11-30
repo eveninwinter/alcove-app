@@ -34,7 +34,17 @@ with open(sys.argv[1],"wb") as f:
 PY
 sips -s format jpeg "$OUT/big.ppm" --out "$OUT/big1.jpg" >/dev/null && sips -z 8700 4000 "$OUT/big1.jpg" --out "$OUT/big.jpg" >/dev/null
 DOCS="$(xcrun simctl get_app_container "$UDID" "$BID" data)/Documents"; mkdir -p "$DOCS"
-cp "$OUT/big.jpg" "$DOCS/chatwall_sugar.jpg"; cp "$OUT/big.jpg" "$DOCS/chatwall_sugar_dark.jpg"
+# 黑夜那张换深蓝（看玻璃卡夜里变没变色、有没有光边）
+python3 - "$OUT/dark.ppm" <<'PY'
+import sys
+w,h=600,1300
+with open(sys.argv[1],"wb") as f:
+    f.write(f"P6 {w} {h} 255\n".encode())
+    for y in range(h):
+        f.write(bytes(v for x in range(w) for v in (10+x*20//w, 18+y*30//h, 40+(x*y)%50)))
+PY
+sips -s format jpeg "$OUT/dark.ppm" --out "$OUT/dark.jpg" >/dev/null
+cp "$OUT/big.jpg" "$DOCS/chatwall_sugar.jpg"; cp "$OUT/dark.jpg" "$DOCS/chatwall_sugar_dark.jpg"; rm -f "$OUT/dark.ppm" "$OUT/dark.jpg"
 ls -la "$DOCS" | head; rm -f "$OUT/big.ppm" "$OUT/big1.jpg" "$OUT/big.jpg"
 
 run() {   # 标签 主题 黑夜? 变体（nofix 原样 / defer 玻璃卡晚挂 / const 常数边距）
@@ -60,13 +70,8 @@ run() {   # 标签 主题 黑夜? 变体（nofix 原样 / defer 玻璃卡晚挂 
   xcrun simctl io "$UDID" screenshot "$OUT/$label-25s.png" >/dev/null 2>&1
 }
 
-run 1-天使对照 treehouse light nofix
-run 2-原样-糖玻璃冷启动 sugar light nofix
-run 3-原样-糖玻璃黑夜冷启动 sugar-dark dark nofix
-run 4-晚挂-糖玻璃冷启动 sugar light defer
-run 5-晚挂-糖玻璃黑夜冷启动 sugar-dark dark defer
-run 6-常数边距-糖玻璃冷启动 sugar light const
-run 7-常数边距-糖玻璃黑夜冷启动 sugar-dark dark const
+run 1-糖玻璃白天 sugar light
+run 2-糖玻璃黑夜 sugar-dark dark
 xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "App"' > "$OUT/syslog.txt" 2>&1
 kill $MOCK 2>/dev/null
 ls -la "$OUT"
