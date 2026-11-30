@@ -2414,6 +2414,9 @@ private struct BubbleAppearanceSettingsView: View {
 
     private var panelTheme: AlcoveTheme { .panelNamed(themeName) }
     private var chatTheme: AlcoveTheme { _ = paletteStamp; return .named(themeName) }
+    /// 1130 #6542 她：「气泡颜色我根本调不了，预览没显示」——糖玻璃黑夜那套主题身上没标黑夜（isDark 是 false），
+    /// 这里拿它判白天黑夜，黑夜调的颜色全存进了白天那套；聊天页和预览黑夜读的是黑夜那套，所以怎么调都不动。糖玻璃改看主题名
+    private var paletteDark: Bool { chatTheme.isSugar ? AlcoveAppearance.isDark(themeName) : chatTheme.isDark }
 
     @ViewBuilder var body: some View {
         switch part {
@@ -2505,7 +2508,7 @@ private struct BubbleAppearanceSettingsView: View {
     }
 
     private func colorRow(_ item: MessagesPalette.Item) -> some View {
-        let dark = chatTheme.isDark
+        let dark = paletteDark
         // 1009 晚：树屋有自己那套键；#3518 起树屋也分白天 / 黑夜，跟信息主题一样按眼下这一档存
         let th = chatTheme.isTreehouse
         let binding = Binding<Color>(
@@ -2554,7 +2557,7 @@ private struct BubbleAppearanceSettingsView: View {
     }
 
     private func swapSides() {
-        let dark = chatTheme.isDark
+        let dark = paletteDark
         let th = chatTheme.isTreehouse
         func cur(_ i: MessagesPalette.Item) -> Color { th ? MessagesPalette.thCurrent(i, dark: dark) : MessagesPalette.current(i, dark: dark) }
         func put(_ i: MessagesPalette.Item, _ c: Color) { th ? MessagesPalette.thSet(i, c, dark: dark) : MessagesPalette.set(i, c, dark: dark) }
@@ -2576,7 +2579,7 @@ private struct BubbleAppearanceSettingsView: View {
     }
 
     private func frostTintRow(user: Bool) -> some View {
-        let dark = chatTheme.isDark
+        let dark = paletteDark
         let binding = Binding<Color>(
             get: { FrostTint.current(user: user, dark: dark) },
             set: { FrostTint.set($0, user: user, dark: dark) })

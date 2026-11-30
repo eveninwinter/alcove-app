@@ -165,7 +165,7 @@ struct AlcoveTheme {
         case "treehouse-dark": return MessagesPalette.applyTreehouse(to: .treehouseNight, dark: true)
         // 1129 #6448 她：「别的主题有的别漏」——气泡颜色那九项糖玻璃也能调，单独存一套（msgColorSugar.*）
         case "sugar": return MessagesPalette.applyTreehouse(to: .sugar, dark: false)
-        case "sugar-dark": return MessagesPalette.applyTreehouse(to: .sugarNight, dark: false)
+        case "sugar-dark": return MessagesPalette.applyTreehouse(to: .sugarNight, dark: true)   // 1130 #6542 原来写成 false，黑夜读了白天那套颜色
         default: return .haven
         }
     }
