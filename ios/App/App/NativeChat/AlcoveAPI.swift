@@ -762,6 +762,9 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
     private var timer: DispatchSourceTimer?
 
     static func start() {
+        #if targetEnvironment(simulator)
+        setvbuf(stdout, nil, _IONBF, 0)   // 模拟器：_printChanges 当场写进文件，别等缓冲满
+        #endif
         safeModeIfLastLaunchStuck()
         shared.startWatchdog()
         if probing { startProbe() }

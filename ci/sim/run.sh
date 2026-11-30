@@ -40,10 +40,13 @@ ls -la "$DOCS" | head; rm -f "$OUT/big.ppm" "$OUT/big1.jpg" "$OUT/big.jpg"
 run() {   # 标签 主题 黑夜? 变体（nofix 原样 / defer 玻璃卡晚挂 / const 常数边距）
   local label=$1 theme=$2 dark=$3 variant=${4:-defer}
   xcrun simctl terminate "$UDID" "$BID" 2>/dev/null; sleep 1
-  xcrun simctl spawn "$UDID" defaults write "$BID" alcoveTheme -string "$theme"
-  xcrun simctl spawn "$UDID" defaults write "$BID" houseInterfaceAppearance -string "$dark"
-  xcrun simctl spawn "$UDID" defaults write "$BID" appDiagProbe1130done -bool false
-  xcrun simctl spawn "$UDID" defaults delete "$BID" appDiagSugarDetour 2>/dev/null
+  # 第二轮白跑：defaults 写到模拟器全局去了，App 读的是自己容器里那份。按容器里的路径写（走模拟器的 cfprefsd）
+  local PREF; PREF="$(xcrun simctl get_app_container "$UDID" "$BID" data)/Library/Preferences/$BID"
+  xcrun simctl spawn "$UDID" defaults write "$PREF" alcoveTheme -string "$theme"
+  xcrun simctl spawn "$UDID" defaults write "$PREF" houseInterfaceAppearance -string "$dark"
+  xcrun simctl spawn "$UDID" defaults write "$PREF" appDiagProbe1130done -bool false
+  xcrun simctl spawn "$UDID" defaults delete "$PREF" appDiagSugarDetour 2>/dev/null
+  echo "$label 读回来：$(xcrun simctl spawn "$UDID" defaults read "$PREF" alcoveTheme 2>&1) / $(xcrun simctl spawn "$UDID" defaults read "$PREF" houseInterfaceAppearance 2>&1)" >> "$OUT/requests.log"
   echo "=== $label $(date +%s)" >> "$OUT/requests.log"
   echo "=== $label" >> "$OUT/diag.jsonl"
   SIMCTL_CHILD_ALCOVE_BASE=http://127.0.0.1:18999 SIMCTL_CHILD_ALCOVE_SPLASH_ENTER=3 SIMCTL_CHILD_ALCOVE_VARIANT=$variant \
