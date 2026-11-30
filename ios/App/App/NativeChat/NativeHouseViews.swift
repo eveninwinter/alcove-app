@@ -2287,8 +2287,8 @@ private struct NativeSettingsView: View {
         }
     }
 
-    /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」——#6612 一排就是 409 包里气泡那排颜色，第一个是原来的样子。
-    /// 按钮格子、头像框格子：第一个是原样（粉按钮 / 白边粉线），后面画那个颜色本身，跟气泡那排一样
+    /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」——#6612 一排就是 409 里气泡能换成的那些颜色（原样、灰、取色器网格 12 列色系）。
+    /// 格子里画的是挑了以后真正变成的颜色（SugarHue.swatch）
     private func sugarHueRow(_ title: String, key: String, current: String, frame: Bool) -> some View {
         HStack(spacing: 9) {
             Text(title).font(.system(size: 13))

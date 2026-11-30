@@ -30,9 +30,8 @@ enum SugarPalette {
                              stripeA: hex(0x3A3A3A), stripeB: hex(0x8A8A8A))
 
     static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? night : day }
-    /// 1130 #6612 按钮、头像框能挑的颜色＝409 包里气泡那一排（白、米白、两档灰、藕粉、蓝、近黑），前面一个原样。
-    /// 有颜色的（米白、藕粉、蓝）跟当时气泡换色一个办法：只拿它的色调，亮度照原来那套粉，亮面的样子不动；
-    /// 灰的那几个（白、两档灰、近黑）用银灰那套亮面，按挑的那个灰整体提亮 / 压暗，所以白、浅灰、深灰、近黑是四种
+    /// 1130 #6612–6621 按钮、头像框能挑的颜色＝409 里气泡能换成的那些：原样、灰、取色器网格的 12 列色系（SugarHue.choices）。
+    /// 有颜色的跟 409 气泡换色一个办法：只拿色相，亮度照原来那套粉，亮面的样子不动；灰用银灰那套亮面
     static var day: Gloss {
         guard let p = SugarHue.get(SugarHue.buttonKey) else { return pink }
         if SugarHue.isGray(p) { return SugarHue.grayGloss(p) }
@@ -54,7 +53,7 @@ enum SugarPalette {
         let line = Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255)
         let shadow = Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3)
         guard let p = SugarHue.get(SugarHue.frameKey) else { return (.white, line, shadow) }
-        if SugarHue.isGray(p) { return (p, Color(white: SugarHue.lum(p) * 0.7), Color.black.opacity(0.25)) }
+        if SugarHue.isGray(p) { return (Color(white: min(1, SugarHue.lum(p) * 1.21)), Color(white: SugarHue.lum(p) * 0.8), Color.black.opacity(0.25)) }
         return (SugarHue.setLum(p, SugarHue.lum(pink.g1)), SugarHue.setLum(p, SugarHue.lum(line)),
                 SugarHue.setLum(p, SugarHue.lum(shadow)).opacity(0.3))
     }
@@ -93,13 +92,16 @@ enum SugarDepth {
 }
 
 /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」。#6612 她：能挑的就是 409 包里气泡能切换的那几个颜色
-/// （MessagesPalette.presets），不是我自己编的一圈色相。存的是挑的那个颜色（hex），空＝原样；键挂在 msgColorSugar. 底下，壁纸方案按前缀一起存。
+/// ＝苹果取色器网格那 12 列色系＋灰（不是我自己编的一圈色相）。存的是挑的那个颜色（hex），空＝原样；键挂在 msgColorSugar. 底下，壁纸方案按前缀一起存。
 /// 输入框粉边、粉心、角标也跟着按钮走
 enum SugarHue {
     static let buttonKey = "msgColorSugar.buttonColor"
     static let frameKey = "msgColorSugar.frameColor"
-    /// 一排：第一个原样（""），后面是气泡那排
-    static var choices: [String] { [""] + MessagesPalette.presets.compactMap { $0.hexString } }
+    /// 一排：第一个原样（""），第二个灰（银灰那套亮面），后面是苹果取色器“网格”那页的 12 列色系——409 里气泡挑哪一列都只换成那一列的色相，
+    /// 这里同样只拿色相，亮面照原来那套粉（#6612–6621）
+    static let choices: [String] = ["", "#C1C1C1FF",
+        "#00A1D8FF", "#0061FEFF", "#4D22B2FF", "#982ABCFF", "#B92D5DFF", "#FF4015FF",
+        "#FF6A00FF", "#FFAB01FF", "#FCC700FF", "#FEFB41FF", "#D9EC37FF", "#76BB40FF"]
     static func get(_ key: String) -> Color? {
         guard let hex = UserDefaults.standard.string(forKey: key), !hex.isEmpty else { return nil }
         return Color(hexString: hex)
@@ -141,13 +143,19 @@ enum SugarHue {
         if isGray(p) { return Color(white: lum(c), opacity: rgba(c).a) }
         return setLum(p, lum(c))
     }
-    /// 设置页那一排小圆点：原样画原来的粉按钮 / 白边粉线，其他就画那个颜色本身（跟气泡那排一样）
+    /// 设置页那一排小圆点：画挑了以后按钮 / 头像框真正变成的颜色（不画取色器里那个原色，免得点了对不上）
     static func swatch(_ hex: String, frame: Bool) -> (fill: Color, line: Color) {
         let pinkLine = Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255)
+        let pk = SugarPalette.pink
         guard !hex.isEmpty, let c = Color(hexString: hex) else {
-            return frame ? (Color.white, pinkLine) : (SugarPalette.pink.g2, SugarPalette.pink.border)
+            return frame ? (Color.white, pinkLine) : (pk.g2, pk.border)
         }
-        return (c, Color.black.opacity(0.15))
+        if isGray(c) {
+            if frame { return (Color(white: min(1, lum(c) * 1.21)), Color(white: lum(c) * 0.8)) }
+            let g = grayGloss(c)
+            return (g.g2, g.border)
+        }
+        return frame ? (setLum(c, lum(pk.g1)), setLum(c, lum(pinkLine))) : (setLum(c, lum(pk.g2)), setLum(c, lum(pk.border)))
     }
     /// 灰上一层很淡的 like 的色调：明度原样，饱和度给定
     static func tint(_ c: Color, like p: Color, saturation: Double) -> Color {
