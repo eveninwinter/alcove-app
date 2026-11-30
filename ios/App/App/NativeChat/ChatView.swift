@@ -165,9 +165,6 @@ struct ChatView: View {
     var body: some View {
         GeometryReader { root in
             let _ = AppDiag.count(store.loading ? "聊天页重画·loading=true" : "聊天页重画·loading=false")
-            // 陈璟：两次 body 的 store 是不是同一个（不是就是 ChatView 被重建了，不是判废）
-            let _ = AppDiag.count("store#\(ObjectIdentifier(store).hashValue & 0xFFFF)")
-            let _ = SimSwitch.printChanges(Self._printChanges)
             ZStack {
                 // The visible wall and every bubble lens share this same
                 // prepared image and coordinate system.
@@ -177,14 +174,17 @@ struct ChatView: View {
                     .measuresFrostedWall($frostedWall)
                     .ignoresSafeArea()
 
-                if theme.isSugar && (!store.loading || SimSwitch.variant != "defer") {
-                    // 1130 #6502 糖玻璃冷启动卡在「回家中」：探针报告——一开门就是糖玻璃时，聊天页头两下画完就再也不重画（记录到了、换主题都听不见），
-                    // 开门那会儿跟天使主题唯一的差别就是这块玻璃卡。改成记录到了、消息列表跟它一起上，转圈那几秒只露壁纸
+                if theme.isSugar && !store.loading {
+                    // ‼️1130 #6492–#6508 糖玻璃冷启动卡在「回家中」的根子（云端模拟器复现、对照验过）：开门那一秒，玻璃卡的边距在 body 里
+                    // 现场去问 key window 的 safeAreaInsets（Self.topSafeInset / bottomSafeInset），窗口还没搭完，一问聊天页就「聋了」，
+                    // 画完头两下再也不重画（记录到了、换主题都听不见），主线程照样活着。边距写成常数（不问窗口）或者玻璃卡等记录到了再挂，都好了。
+                    // 用后者：转圈那两三秒只露壁纸，记录一到玻璃卡跟消息一起上（那时窗口早搭完，进来再换糖玻璃一直是好的）。
+                    // 以后别在聊天页开门那一下的 body 里问 UIKit 窗口要尺寸
                     // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
                     // 1129 #6457 顶栏又往上、底栏往下，卡上沿 +58 → +44，卡跟底栏的缝 20 → 10（sugarDockHeight 已含 12）
                     AnyView(SugarGlassCard()
-                        .padding(.top, SimSwitch.variant == "const" ? 59 + Self.sugarCardTop : Self.topSafeInset + Self.sugarCardTop)
-                        .padding(.bottom, SimSwitch.variant == "const" ? 34 + 112 - 2 : Self.bottomSafeInset + sugarDockHeight - 2)
+                        .padding(.top, Self.topSafeInset + Self.sugarCardTop)
+                        .padding(.bottom, Self.bottomSafeInset + sugarDockHeight - 2)
                         .padding(.horizontal, 14)
                         .ignoresSafeArea()
                         .allowsHitTesting(false))
@@ -372,7 +372,7 @@ struct ChatView: View {
             LocalImageViewer(image: img) { previewImage = nil }
         }
         .onAppear {
-            AppDiag.mark("chat:onAppear \(themeName) store#\(ObjectIdentifier(store).hashValue & 0xFFFF)")
+            AppDiag.mark("chat:onAppear \(themeName)")
             wallpaperStore.refresh(
                 themeName: themeName,
                 theme: theme,
@@ -12603,16 +12603,4 @@ struct ChatVideoPlayerScreen: View {
         }
         .onDisappear { player?.pause() }
     }
-}
-
-/// 1130 云端模拟器专用开关（手机上永远是 false / 什么都不做）
-enum SimSwitch {
-    #if targetEnvironment(simulator)
-    /// nofix＝原样；defer＝玻璃卡等记录到了再挂（试修）；const＝开门就挂，但 padding 用常数、不去问窗口（陈璟的 C）
-    static let variant = ProcessInfo.processInfo.environment["ALCOVE_VARIANT"] ?? "defer"
-    static func printChanges(_ f: () -> Void) { f() }
-    #else
-    static let variant = "defer"
-    static func printChanges(_ f: () -> Void) {}
-    #endif
 }

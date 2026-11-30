@@ -535,7 +535,7 @@ enum WallSchemes {
         var items = list(themeName)
         guard let id = activeID(themeName), let i = items.firstIndex(where: { $0.id == id }) else { return }
         AppDiag.count("方案自动存·检查")
-        // 1130 探针抓到：原来比的是存下来的那串字节，字典每次排的顺序不一样，内容没变也当成变了，每两秒自己存一遍没完没了。改成比内容
+        // 1130 探针抓到：原来比的是存下来的那串字节，字典每次排的顺序不一样，内容没变也当成变了，每两秒自己存一遍没完没了。改成比内容（模拟器验过不再自己写）
         guard let look = captureLook(themeName), !sameLook(look, items[i].look) else { return }   // 没变就不写，免得自己触发自己
         AppDiag.count("方案自动存·写入")
         items[i].look = look
