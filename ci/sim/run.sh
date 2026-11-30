@@ -37,8 +37,8 @@ DOCS="$(xcrun simctl get_app_container "$UDID" "$BID" data)/Documents"; mkdir -p
 cp "$OUT/big.jpg" "$DOCS/chatwall_sugar.jpg"; cp "$OUT/big.jpg" "$DOCS/chatwall_sugar_dark.jpg"
 ls -la "$DOCS" | head; rm -f "$OUT/big.ppm" "$OUT/big1.jpg" "$OUT/big.jpg"
 
-run() {   # 标签 主题 黑夜? 原样(1)/修过(0)
-  local label=$1 theme=$2 dark=$3 nofix=${4:-0}
+run() {   # 标签 主题 黑夜? 变体（nofix 原样 / defer 玻璃卡晚挂 / const 常数边距）
+  local label=$1 theme=$2 dark=$3 variant=${4:-defer}
   xcrun simctl terminate "$UDID" "$BID" 2>/dev/null; sleep 1
   xcrun simctl spawn "$UDID" defaults write "$BID" alcoveTheme -string "$theme"
   xcrun simctl spawn "$UDID" defaults write "$BID" houseInterfaceAppearance -string "$dark"
@@ -46,7 +46,7 @@ run() {   # 标签 主题 黑夜? 原样(1)/修过(0)
   xcrun simctl spawn "$UDID" defaults delete "$BID" appDiagSugarDetour 2>/dev/null
   echo "=== $label $(date +%s)" >> "$OUT/requests.log"
   echo "=== $label" >> "$OUT/diag.jsonl"
-  SIMCTL_CHILD_ALCOVE_BASE=http://127.0.0.1:18999 SIMCTL_CHILD_ALCOVE_SPLASH_ENTER=3 SIMCTL_CHILD_ALCOVE_NOFIX=$nofix \
+  SIMCTL_CHILD_ALCOVE_BASE=http://127.0.0.1:18999 SIMCTL_CHILD_ALCOVE_SPLASH_ENTER=3 SIMCTL_CHILD_ALCOVE_VARIANT=$variant \
     xcrun simctl launch --stdout="$OUT/$label.stdout" --stderr="$OUT/$label.stdout" "$UDID" "$BID" > "$OUT/$label.launch" 2>&1
   local pid; pid=$(awk -F': ' '{print $2}' "$OUT/$label.launch" | tr -d ' ')
   sleep 9
@@ -57,11 +57,13 @@ run() {   # 标签 主题 黑夜? 原样(1)/修过(0)
   xcrun simctl io "$UDID" screenshot "$OUT/$label-25s.png" >/dev/null 2>&1
 }
 
-run 1-天使对照 treehouse light 1
-run 2-原样-糖玻璃冷启动 sugar light 1
-run 3-原样-糖玻璃黑夜冷启动 sugar-dark dark 1
-run 4-修过-糖玻璃冷启动 sugar light 0
-run 5-修过-糖玻璃黑夜冷启动 sugar-dark dark 0
+run 1-天使对照 treehouse light nofix
+run 2-原样-糖玻璃冷启动 sugar light nofix
+run 3-原样-糖玻璃黑夜冷启动 sugar-dark dark nofix
+run 4-晚挂-糖玻璃冷启动 sugar light defer
+run 5-晚挂-糖玻璃黑夜冷启动 sugar-dark dark defer
+run 6-常数边距-糖玻璃冷启动 sugar light const
+run 7-常数边距-糖玻璃黑夜冷启动 sugar-dark dark const
 xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "App"' > "$OUT/syslog.txt" 2>&1
 kill $MOCK 2>/dev/null
 ls -la "$OUT"
