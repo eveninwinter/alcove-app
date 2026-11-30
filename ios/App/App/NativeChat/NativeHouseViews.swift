@@ -2288,20 +2288,19 @@ private struct NativeSettingsView: View {
     }
 
     /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」——一排色相点着挑，第一个是原来的样子。
-    /// 按钮格子画按钮那个粉转过去的颜色；头像框格子画框的颜色（第一个是原来的白边粉线）。黑夜的银黑按钮不跟着换
+    /// 按钮格子画按钮那个粉转过去的颜色；头像框格子画框的颜色（第一个是原来的白边粉线），第二个是灰。黑夜银黑按钮带一点挑的色相
     private func sugarHueRow(_ title: String, key: String, current: Double, frame: Bool) -> some View {
         HStack(spacing: 9) {
             Text(title).font(.system(size: 13))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(SugarHue.hues, id: \.self) { h in
-                        let d = h - SugarHue.pinkHue
+                        let sw = SugarHue.swatch(h, frame: frame)
                         let on = abs(current - h) < 0.5
                         Button { SugarHue.set(h, key) } label: {
                             Circle()
-                                .fill(frame ? (d == 0 ? Color.white : SugarHue.rotate(SugarPalette.pink.g1, by: d))
-                                            : SugarHue.rotate(SugarPalette.pink.g2, by: d))
-                                .overlay(Circle().stroke(SugarHue.rotate(SugarPalette.pink.border, by: d), lineWidth: 1))
+                                .fill(sw.fill)
+                                .overlay(Circle().stroke(sw.line, lineWidth: 1))
                                 .frame(width: 24, height: 24)
                                 .padding(3)
                                 .overlay(Circle().stroke(on ? theme.text.opacity(0.55) : Color.clear, lineWidth: 1.5))

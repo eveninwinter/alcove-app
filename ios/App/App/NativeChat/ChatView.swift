@@ -9043,7 +9043,7 @@ struct TreehouseContextLine: View {
         if sugar {
             SugarContextBar(ratio: ratio,
                             text: window > 0 ? "\(short(used)) / \(short(window))" : "",
-                            gloss: AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.day)
+                            gloss: AlcoveAppearance.isDark ? SugarPalette.night : SugarPalette.day)
                 .task(id: room) {
                     while !Task.isCancelled {
                         await load()

@@ -199,7 +199,7 @@ struct GroupChatView: View {
 
     /// 按钮白天粉、黑夜换黑亮面（跟主聊天糖玻璃一样，只认全屋那个按钮）
     @AppStorage(SugarHue.buttonKey) private var buttonHue = SugarHue.pinkHue   // 1130 #6606 按钮换色相
-    private var gloss: SugarPalette.Gloss { _ = themeName; _ = buttonHue; return AlcoveAppearance.isDark ? SugarPalette.black : SugarPalette.day }
+    private var gloss: SugarPalette.Gloss { _ = themeName; _ = buttonHue; return AlcoveAppearance.isDark ? SugarPalette.night : SugarPalette.day }
     private static let cardTop: CGFloat = 44
 
     var body: some View {

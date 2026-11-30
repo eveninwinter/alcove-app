@@ -29,10 +29,19 @@ enum SugarPalette {
                              border: hex(0x626262), fg: hex(0x2A2A2A), fgShadow: Color.white.opacity(0.6),
                              stripeA: hex(0x3A3A3A), stripeB: hex(0x8A8A8A))
 
-    static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? black : day }
+    static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? night : day }
+    /// 黑夜那套：她挑过色相，银黑按钮带一点那个色相（只上很淡的颜色，明暗不动）；没挑过是原来的银黑（1130 #6607「整体」就是黑夜也算）
+    static var night: Gloss {
+        guard let h = SugarHue.get(SugarHue.buttonKey), h != SugarHue.gray else { return black }
+        func t(_ c: Color, _ sat: Double) -> Color { SugarHue.tint(c, hue: h, saturation: sat) }
+        return Gloss(g1: t(black.g1, 0.10), g2: t(black.g2, 0.14), g3: t(black.g3, 0.18), g4: t(black.g4, 0.14),
+                     border: t(black.border, 0.25), fg: black.fg, fgShadow: black.fgShadow,
+                     stripeA: t(black.stripeA, 0.25), stripeB: t(black.stripeB, 0.2))
+    }
     /// 白天那套按钮：她在外观里挑过色相就整套转到那个色相（1130 #6606），没挑过是原来的粉
     static var day: Gloss {
         guard let h = SugarHue.get(SugarHue.buttonKey) else { return pink }
+        if h == SugarHue.gray { return black }   // 灰＝黑夜那套银灰亮面，白天也用它
         let d = h - SugarHue.pinkHue
         func t(_ c: Color) -> Color { SugarHue.rotate(c, by: d) }
         return Gloss(g1: t(pink.g1), g2: t(pink.g2), g3: t(pink.g3), g4: t(pink.g4), border: t(pink.border), fg: pink.fg,
@@ -43,6 +52,7 @@ enum SugarPalette {
         let line = Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255)
         let shadow = Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3)
         guard let h = SugarHue.get(SugarHue.frameKey) else { return (.white, line, shadow) }
+        if h == SugarHue.gray { return (hex(0xEAEAEA), hex(0x9A9A9A), Color.black.opacity(0.25)) }
         let d = h - SugarHue.pinkHue
         return (SugarHue.rotate(pink.g1, by: d), SugarHue.rotate(line, by: d), SugarHue.rotate(shadow, by: d))
     }
@@ -56,8 +66,9 @@ enum SugarPalette {
     static let stamp = hex(0x7D6170)
     static let placeholder = hex(0xC0A8B4)
     static let ink = hex(0x3E343A)
-    static let fieldBorder = hex(0xE9A3C2)
-    static let heart = hex(0xF0659E)
+    // 输入框的粉边、粉心（未读点、角标）也算按钮那套颜色，跟着按钮转色相（1130 #6607）
+    static var fieldBorder: Color { SugarHue.follow(hex(0xE9A3C2)) }
+    static var heart: Color { SugarHue.follow(hex(0xF0659E)) }
 }
 
 
@@ -81,13 +92,15 @@ enum SugarDepth {
 
 /// 1130 #6592 / #6606 她：聊天页按钮整体换颜色、头像框也能换；「不要做调色盘，色相的颜色没有调色盘那么多吧」——
 /// 只给一排色相点着挑。换法：原来那套粉（按钮四段渐变、描边、条纹，头像框的细线和影子）每个颜色只转色相，深浅和鲜艳程度一点不动，亮面的样子还是那个样子。
-/// 黑夜那套银黑按钮不跟着换。键挂在 msgColorSugar. 底下，壁纸方案按前缀一起存
+/// 黑夜那套银黑按钮带一点挑的色相；挑灰就是原来的银灰。输入框粉边、粉心也跟着转。键挂在 msgColorSugar. 底下，壁纸方案按前缀一起存
 enum SugarHue {
     static let buttonKey = "msgColorSugar.buttonHue"
     static let frameKey = "msgColorSugar.frameHue"
     static let pinkHue = 335.0   // 原来那套粉（FFA8CC）的色相
-    /// 一排色相，第一个就是原来的粉
-    static let hues: [Double] = [335, 5, 28, 48, 95, 150, 180, 205, 228, 255, 278, 305]
+    /// 灰（不是色相，单独一个记号）：按钮用银灰那套，头像框银灰
+    static let gray = -1.0
+    /// 一排色相，第一个是原来的粉，第二个是灰（#6608 她：「我灰色呢？」）
+    static let hues: [Double] = [335, gray, 5, 28, 48, 95, 150, 180, 205, 228, 255, 278, 305]
     static func get(_ key: String) -> Double? {
         guard let v = UserDefaults.standard.object(forKey: key) as? Double, abs(v - pinkHue) > 0.5 else { return nil }
         return v
@@ -96,6 +109,31 @@ enum SugarHue {
         if let v, abs(v - pinkHue) > 0.5 { UserDefaults.standard.set(v, forKey: key) }
         else { UserDefaults.standard.removeObject(forKey: key) }
         MessagesPalette.bump()
+    }
+    /// 跟着按钮的色相转（没挑过原样）
+    static func follow(_ c: Color) -> Color {
+        guard let h = get(buttonKey) else { return c }
+        if h == gray {   // 灰：换成同样亮的灰
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            guard UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a) else { return c }
+            return Color(white: Double(0.3 * r + 0.59 * g + 0.11 * b), opacity: Double(a))
+        }
+        return rotate(c, by: h - pinkHue)
+    }
+    /// 设置页那一排小圆点画什么颜色
+    static func swatch(_ h: Double, frame: Bool) -> (fill: Color, line: Color) {
+        if h == gray { return frame ? (Color(white: 0xEA / 255.0), Color(white: 0x9A / 255.0)) : (SugarPalette.black.g2, SugarPalette.black.border) }
+        let d = h - pinkHue
+        let fill = frame ? (d == 0 ? Color.white : rotate(SugarPalette.pink.g1, by: d)) : rotate(SugarPalette.pink.g2, by: d)
+        return (fill, rotate(SugarPalette.pink.border, by: d))
+    }
+    /// 灰色上一层很淡的色相：明度原样，饱和度给定
+    static func tint(_ c: Color, hue: Double, saturation: Double) -> Color {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(c).getHue(&h, saturation: &s, brightness: &b, alpha: &a) else { return c }
+        var nh = hue / 360
+        nh -= floor(nh)
+        return Color(hue: nh, saturation: saturation, brightness: Double(b), opacity: Double(a))
     }
     /// 只转色相：饱和度、明度、透明度原样
     static func rotate(_ c: Color, by deg: Double) -> Color {
