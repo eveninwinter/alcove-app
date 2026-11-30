@@ -964,8 +964,8 @@ private struct NativeSettingsView: View {
     @AppStorage(TreehouseWallBlur.stampKey) private var wallBlurStamp = 0.0   // 1010 #3584 壁纸模糊
     @AppStorage(SugarCardFog.dayKey) private var sugarCardFogDay = SugarCardFog.standard     // 1129 #6465 糖玻璃玻璃卡磨砂
     @AppStorage(SugarCardFog.nightKey) private var sugarCardFogNight = SugarCardFog.standard // #6483 白天黑夜各一档
-    @AppStorage(SugarHue.buttonKey) private var sugarButtonHue = SugarHue.pinkHue   // 1130 #6606 按钮整体换色相
-    @AppStorage(SugarHue.frameKey) private var sugarFrameHue = SugarHue.pinkHue     // 1130 #6606 头像框换色相
+    @AppStorage(SugarHue.buttonKey) private var sugarButtonHue = ""   // 1130 #6606 按钮整体换色（#6612 气泡那排的颜色）
+    @AppStorage(SugarHue.frameKey) private var sugarFrameHue = ""     // 1130 #6606 头像框换色
     @State private var aiPhoto: PhotosPickerItem?
     @State private var userPhoto: PhotosPickerItem?
     @State private var wallPhoto: PhotosPickerItem?
@@ -2287,16 +2287,16 @@ private struct NativeSettingsView: View {
         }
     }
 
-    /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」——一排色相点着挑，第一个是原来的样子。
-    /// 按钮格子画按钮那个粉转过去的颜色；头像框格子画框的颜色（第一个是原来的白边粉线），第二个是灰。黑夜银黑按钮带一点挑的色相
-    private func sugarHueRow(_ title: String, key: String, current: Double, frame: Bool) -> some View {
+    /// 1130 #6592 / #6606 她：聊天页按钮整体、头像框换颜色；「不要做调色盘」——#6612 一排就是 409 包里气泡那排颜色，第一个是原来的样子。
+    /// 按钮格子、头像框格子：第一个是原样（粉按钮 / 白边粉线），后面画那个颜色本身，跟气泡那排一样
+    private func sugarHueRow(_ title: String, key: String, current: String, frame: Bool) -> some View {
         HStack(spacing: 9) {
             Text(title).font(.system(size: 13))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(SugarHue.hues, id: \.self) { h in
+                    ForEach(SugarHue.choices, id: \.self) { h in
                         let sw = SugarHue.swatch(h, frame: frame)
-                        let on = abs(current - h) < 0.5
+                        let on = current == h
                         Button { SugarHue.set(h, key) } label: {
                             Circle()
                                 .fill(sw.fill)

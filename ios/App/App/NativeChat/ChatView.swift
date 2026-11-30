@@ -11409,7 +11409,7 @@ final class EmojiCatalog: ObservableObject {
 /// 1128 #6300 树屋：她那一轮第一个气泡上面、时间旁边的头像。大小、描边、阴影跟顶栏陈璟那颗一样（RootView 36 点）
 struct TreehouseUserAvatar: View {
     @AppStorage("userAvatarDataURL") private var userAvatar = ""
-    @AppStorage(SugarHue.frameKey) private var frameHue = SugarHue.pinkHue   // 1130 #6606 头像框换色时重画
+    @AppStorage(SugarHue.frameKey) private var frameHue = ""   // 1130 #6606 头像框换色时重画
     var size: CGFloat = 36
 
     var body: some View {

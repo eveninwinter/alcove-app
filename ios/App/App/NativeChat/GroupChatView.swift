@@ -198,7 +198,7 @@ struct GroupChatView: View {
     @FocusState private var focused: Bool
 
     /// 按钮白天粉、黑夜换黑亮面（跟主聊天糖玻璃一样，只认全屋那个按钮）
-    @AppStorage(SugarHue.buttonKey) private var buttonHue = SugarHue.pinkHue   // 1130 #6606 按钮换色相
+    @AppStorage(SugarHue.buttonKey) private var buttonHue = ""   // 1130 #6606 按钮换色（#6612 起存颜色）
     private var gloss: SugarPalette.Gloss { _ = themeName; _ = buttonHue; return AlcoveAppearance.isDark ? SugarPalette.night : SugarPalette.day }
     private static let cardTop: CGFloat = 44
 
@@ -447,7 +447,7 @@ struct GroupChatView: View {
 struct GroupAvatar: View {
     let who: String
     var size: CGFloat = 34
-    @AppStorage(SugarHue.frameKey) private var frameHue = SugarHue.pinkHue   // 1130 #6606 头像框换色时重画
+    @AppStorage(SugarHue.frameKey) private var frameHue = ""   // 1130 #6606 头像框换色时重画
 
     var body: some View {
         let _ = frameHue
