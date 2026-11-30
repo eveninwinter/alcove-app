@@ -966,6 +966,8 @@ private struct NativeSettingsView: View {
     @AppStorage(SugarCardFog.nightKey) private var sugarCardFogNight = SugarCardFog.standard // #6483 白天黑夜各一档
     @AppStorage(SugarHue.buttonKey) private var sugarButtonHue = ""   // 1130 #6606 按钮整体换色（#6612 气泡那排的颜色）
     @AppStorage(SugarHue.frameKey) private var sugarFrameHue = ""     // 1130 #6606 头像框换色
+    @AppStorage(SugarHue.buttonDepthKey) private var sugarButtonDepth = 0.0   // 1130 #6622 按钮深浅
+    @AppStorage(SugarHue.frameDepthKey) private var sugarFrameDepth = 0.0     // 1130 #6622 头像框深浅
     @State private var aiPhoto: PhotosPickerItem?
     @State private var userPhoto: PhotosPickerItem?
     @State private var wallPhoto: PhotosPickerItem?
@@ -1680,7 +1682,9 @@ private struct NativeSettingsView: View {
                         }
                         .padding(.top, 4)
                         sugarHueRow("按钮颜色", key: SugarHue.buttonKey, current: sugarButtonHue, frame: false)
+                        sugarDepthRow(key: SugarHue.buttonDepthKey, value: sugarButtonDepth)
                         sugarHueRow("头像框", key: SugarHue.frameKey, current: sugarFrameHue, frame: true)
+                        sugarDepthRow(key: SugarHue.frameDepthKey, value: sugarFrameDepth)
                     }
                 } }
                 if page == .services { section("服务") {
@@ -2311,6 +2315,18 @@ private struct NativeSettingsView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    /// 1130 #6622 按钮、头像框的深浅：跟气泡深浅一样，最左原样
+    private func sugarDepthRow(key: String, value: Double) -> some View {
+        HStack(spacing: 9) {
+            Text("深浅").font(.system(size: 13))
+            Slider(value: Binding(get: { value }, set: { SugarHue.setDepth($0, key) }), in: 0...1)
+            Text(value < 0.005 ? "原样" : "\(Int((value * 100).rounded()))")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(theme.textDim)
+                .frame(width: 30, alignment: .trailing)
+        }
     }
 
     private func resetWallpaper() {

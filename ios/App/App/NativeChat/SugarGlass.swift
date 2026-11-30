@@ -12,6 +12,8 @@ enum SugarPalette {
         let g1, g2, g3, g4, border, fg: Color
         let fgShadow: Color
         let stripeA, stripeB: Color
+        /// 顶上那片亮光、里面那根细亮线的颜色：原来是白；调深了跟气泡深浅一样换成身子色浅一档（1130 #6622）
+        var shine: Color = .white
     }
 
     private static func hex(_ v: UInt32, _ a: Double = 1) -> Color {
@@ -32,7 +34,10 @@ enum SugarPalette {
     static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? night : day }
     /// 1130 #6612–6621 按钮、头像框能挑的颜色＝409 里气泡能换成的那些：原样、灰、取色器网格的 12 列色系（SugarHue.choices）。
     /// 有颜色的跟 409 气泡换色一个办法：只拿色相，亮度照原来那套粉，亮面的样子不动；灰用银灰那套亮面
-    static var day: Gloss {
+    /// 1130 #6622 按钮深浅：挑的颜色之外再调深浅，跟气泡深浅同一套（SugarHue.deepen）
+    static var day: Gloss { SugarHue.deepen(dayBase, SugarHue.depth(SugarHue.buttonDepthKey)) }
+    static var night: Gloss { SugarHue.deepen(nightBase, SugarHue.depth(SugarHue.buttonDepthKey)) }
+    private static var dayBase: Gloss {
         guard let p = SugarHue.get(SugarHue.buttonKey) else { return pink }
         if SugarHue.isGray(p) { return SugarHue.grayGloss(p) }
         func t(_ c: Color) -> Color { SugarHue.setLum(p, SugarHue.lum(c)) }
@@ -40,7 +45,7 @@ enum SugarPalette {
                      fgShadow: t(pink.fgShadow), stripeA: t(pink.stripeA), stripeB: t(pink.stripeB))
     }
     /// 黑夜：挑了灰就是那个灰；挑了有颜色的，银黑按钮带一点那个色调（很淡，明暗不动）；没挑是原来的银黑
-    static var night: Gloss {
+    private static var nightBase: Gloss {
         guard let p = SugarHue.get(SugarHue.buttonKey) else { return black }
         if SugarHue.isGray(p) { return SugarHue.grayGloss(p) }
         func t(_ c: Color, _ sat: Double) -> Color { SugarHue.tint(c, like: p, saturation: sat) }
@@ -50,6 +55,13 @@ enum SugarPalette {
     }
     /// 头像框（白边＋外面一圈细线＋影子）：没挑＝原来的白边粉线；挑了＝白边换成那个颜色（有颜色的照原来粉线那套亮度），细线、影子跟着
     static var avatarRing: (ring: Color, line: Color, shadow: Color) {
+        let r = avatarRingBase, d = SugarHue.depth(SugarHue.frameDepthKey)
+        guard d > 0 else { return r }
+        // 1130 #6622 头像框深浅：白边、细线一起按同一个比例压深（细线还是比白边深那么一点）
+        let f = SugarHue.depthFactor(d)
+        return (SugarHue.setLum(r.ring, SugarHue.lum(r.ring) * f), SugarHue.setLum(r.line, SugarHue.lum(r.line) * f), r.shadow)
+    }
+    private static var avatarRingBase: (ring: Color, line: Color, shadow: Color) {
         let line = Color(red: 0xF2/255, green: 0xA4/255, blue: 0xC6/255)
         let shadow = Color(red: 160/255, green: 60/255, blue: 100/255, opacity: 0.3)
         guard let p = SugarHue.get(SugarHue.frameKey) else { return (.white, line, shadow) }
@@ -97,6 +109,37 @@ enum SugarDepth {
 enum SugarHue {
     static let buttonKey = "msgColorSugar.buttonColor"
     static let frameKey = "msgColorSugar.frameColor"
+    static let buttonDepthKey = "msgColorSugar.buttonDepth"   // 1130 #6622 按钮、头像框深浅，0 原样 1 最深
+    static let frameDepthKey = "msgColorSugar.frameDepth"
+    static func depth(_ key: String) -> Double { min(1, max(0, UserDefaults.standard.double(forKey: key))) }
+    static func setDepth(_ v: Double, _ key: String) {
+        if v < 0.005 { UserDefaults.standard.removeObject(forKey: key) } else { UserDefaults.standard.set(min(1, v), forKey: key) }
+        MessagesPalette.bump()
+    }
+    /// 深浅 → 身子亮度剩几成（跟气泡深浅同一条曲线：开头慢，30 只浅浅压一档）
+    static func depthFactor(_ d: Double) -> Double { 1 - 0.9 * pow(d, 1.5) }
+    /// 亮面按钮调深浅，跟气泡深浅（SugarBubbleBack.deep）同一套：中间那段颜色（g2）是身子，按深浅压；
+    /// 比身子亮的（顶上那段、亮光、细亮线）换成身子色往白掺 k（30 起 0.6，过一半越深越收，0～30 从白慢慢过渡），比身子暗的按比例乘暗。
+    /// 压深了字看不清就换白字（按钮没有单独调字色的地方）
+    static func deepen(_ g: SugarPalette.Gloss, _ d: Double) -> SugarPalette.Gloss {
+        guard d > 0 else { return g }
+        let mid = max(0.01, lum(g.g2))
+        let body = rgba(setLum(g.g2, mid * depthFactor(d)))
+        let k = d < 0.3 ? 1 - 0.4 * d / 0.3 : 0.6 * (1 - 0.45 * pow(max(0, (d - 0.5) / 0.5), 1.2))
+        let hl = (r: body.r + (1 - body.r) * k, g: body.g + (1 - body.g) * k, b: body.b + (1 - body.b) * k)
+        func f(_ c: Color) -> Color {
+            let l = lum(c), o = rgba(c)
+            let a = min(1, max(0, (l - mid) / max(0.01, 1 - mid))), sh = min(1, l / mid)
+            return Color(red: body.r * sh * (1 - a) + hl.r * a, green: body.g * sh * (1 - a) + hl.g * a,
+                         blue: body.b * sh * (1 - a) + hl.b * a, opacity: o.a)
+        }
+        let dark = 0.3 * body.r + 0.59 * body.g + 0.11 * body.b < 0.5
+        return SugarPalette.Gloss(g1: f(g.g1), g2: Color(red: body.r, green: body.g, blue: body.b), g3: f(g.g3), g4: f(g.g4),
+                                  border: f(g.border), fg: dark ? .white : g.fg,
+                                  fgShadow: dark ? Color.black.opacity(0.35) : g.fgShadow,
+                                  stripeA: f(g.stripeA), stripeB: f(g.stripeB),
+                                  shine: Color(red: hl.r, green: hl.g, blue: hl.b))
+    }
     /// 一排：第一个原样（""），第二个灰（银灰那套亮面），后面是苹果取色器“网格”那页的 12 列色系——409 里气泡挑哪一列都只换成那一列的色相，
     /// 这里同样只拿色相，亮面照原来那套粉（#6612–6621）
     static let choices: [String] = ["", "#C1C1C1FF",
@@ -139,9 +182,10 @@ enum SugarHue {
     }
     /// 输入框粉边、粉心这些跟着按钮：灰→同样亮的灰，有颜色的→那个色调、亮度不动
     static func follow(_ c: Color) -> Color {
-        guard let p = get(buttonKey) else { return c }
-        if isGray(p) { return Color(white: lum(c), opacity: rgba(c).a) }
-        return setLum(p, lum(c))
+        let f = depthFactor(depth(buttonDepthKey))   // 按钮调深了，粉边、粉心也跟着深
+        guard let p = get(buttonKey) else { return f < 1 ? setLum(c, lum(c) * f) : c }
+        if isGray(p) { return Color(white: lum(c) * f, opacity: rgba(c).a) }
+        return setLum(p, lum(c) * f)
     }
     /// 设置页那一排小圆点：画挑了以后按钮 / 头像框真正变成的颜色（不画取色器里那个原色，免得点了对不上）
     static func swatch(_ hex: String, frame: Bool) -> (fill: Color, line: Color) {
@@ -181,7 +225,7 @@ struct SugarGlossFill<S: InsettableShape>: View {
             ], startPoint: .top, endPoint: .bottom))
             GeometryReader { g in
                 // 预览里是 border-radius: inherit：圆按钮上是一片扁椭圆，胶囊上是一条小胶囊
-                let shine = LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.08)],
+                let shine = LinearGradient(colors: [gloss.shine.opacity(0.75), gloss.shine.opacity(0.08)],
                                            startPoint: .top, endPoint: .bottom)
                 Group {
                     if g.size.width - g.size.height < 1 { Ellipse().fill(shine) } else { Capsule().fill(shine) }
@@ -191,7 +235,7 @@ struct SugarGlossFill<S: InsettableShape>: View {
             }
             .allowsHitTesting(false)
             shape.strokeBorder(gloss.border, lineWidth: 1)
-            shape.inset(by: 1).strokeBorder(Color.white.opacity(0.85), lineWidth: 0.5)
+            shape.inset(by: 1).strokeBorder(gloss.shine.opacity(0.85), lineWidth: 0.5)
                 .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
         }
         .shadow(color: Color(red: 160/255, green: 40/255, blue: 90/255, opacity: gloss.fg == .white ? 0.35 : 0.2), radius: 1, x: 0, y: 1)

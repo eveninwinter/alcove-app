@@ -11410,10 +11410,11 @@ final class EmojiCatalog: ObservableObject {
 struct TreehouseUserAvatar: View {
     @AppStorage("userAvatarDataURL") private var userAvatar = ""
     @AppStorage(SugarHue.frameKey) private var frameHue = ""   // 1130 #6606 头像框换色时重画
+    @AppStorage(SugarHue.frameDepthKey) private var frameDepth = 0.0
     var size: CGFloat = 36
 
     var body: some View {
-        let _ = frameHue
+        let _ = (frameHue, frameDepth)
         Group {
             if let img = Self.decode(userAvatar) {
                 Image(uiImage: img).resizable().scaledToFill()
