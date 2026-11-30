@@ -23,8 +23,22 @@ xcrun simctl privacy "$UDID" grant all "$BID" 2>/dev/null || true
 python3 ci/sim/mock_server.py 18999 "$OUT/requests.log" "$OUT/diag.jsonl" &
 MOCK=$!; sleep 1
 
-run() {   # 标签 主题 黑夜?
-  local label=$1 theme=$2 dark=$3
+# 我自己生成一张超大壁纸（4000×8700，跟相册原图一个量级），糖玻璃白天黑夜都放上。她手机里那张不拿
+python3 - "$OUT/big.ppm" <<'PY'
+import sys
+w,h=1000,2175
+with open(sys.argv[1],"wb") as f:
+    f.write(f"P6 {w} {h} 255\n".encode())
+    for y in range(h):
+        f.write(bytes(v for x in range(w) for v in ((200+x*55//w)%256,(150+y*80//h)%256,(190+(x+y)%40))))
+PY
+sips -s format jpeg "$OUT/big.ppm" --out "$OUT/big1.jpg" >/dev/null && sips -z 8700 4000 "$OUT/big1.jpg" --out "$OUT/big.jpg" >/dev/null
+DOCS="$(xcrun simctl get_app_container "$UDID" "$BID" data)/Documents"; mkdir -p "$DOCS"
+cp "$OUT/big.jpg" "$DOCS/chatwall_sugar.jpg"; cp "$OUT/big.jpg" "$DOCS/chatwall_sugar_dark.jpg"
+ls -la "$DOCS" | head; rm -f "$OUT/big.ppm" "$OUT/big1.jpg" "$OUT/big.jpg"
+
+run() {   # 标签 主题 黑夜? 原样(1)/修过(0)
+  local label=$1 theme=$2 dark=$3 nofix=${4:-0}
   xcrun simctl terminate "$UDID" "$BID" 2>/dev/null; sleep 1
   xcrun simctl spawn "$UDID" defaults write "$BID" alcoveTheme -string "$theme"
   xcrun simctl spawn "$UDID" defaults write "$BID" houseInterfaceAppearance -string "$dark"
@@ -32,8 +46,8 @@ run() {   # 标签 主题 黑夜?
   xcrun simctl spawn "$UDID" defaults delete "$BID" appDiagSugarDetour 2>/dev/null
   echo "=== $label $(date +%s)" >> "$OUT/requests.log"
   echo "=== $label" >> "$OUT/diag.jsonl"
-  SIMCTL_CHILD_ALCOVE_BASE=http://127.0.0.1:18999 SIMCTL_CHILD_ALCOVE_SPLASH_ENTER=3 \
-    xcrun simctl launch "$UDID" "$BID" > "$OUT/$label.launch" 2>&1
+  SIMCTL_CHILD_ALCOVE_BASE=http://127.0.0.1:18999 SIMCTL_CHILD_ALCOVE_SPLASH_ENTER=3 SIMCTL_CHILD_ALCOVE_NOFIX=$nofix \
+    xcrun simctl launch --stdout="$OUT/$label.stdout" --stderr="$OUT/$label.stdout" "$UDID" "$BID" > "$OUT/$label.launch" 2>&1
   local pid; pid=$(awk -F': ' '{print $2}' "$OUT/$label.launch" | tr -d ' ')
   sleep 9
   xcrun simctl io "$UDID" screenshot "$OUT/$label-9s.png" >/dev/null 2>&1
@@ -43,10 +57,11 @@ run() {   # 标签 主题 黑夜?
   xcrun simctl io "$UDID" screenshot "$OUT/$label-25s.png" >/dev/null 2>&1
 }
 
-run 1-天使对照 treehouse light
-run 2-糖玻璃冷启动 sugar light
-run 3-糖玻璃再冷启动 sugar light
-run 4-糖玻璃黑夜冷启动 sugar-dark dark
+run 1-天使对照 treehouse light 1
+run 2-原样-糖玻璃冷启动 sugar light 1
+run 3-原样-糖玻璃黑夜冷启动 sugar-dark dark 1
+run 4-修过-糖玻璃冷启动 sugar light 0
+run 5-修过-糖玻璃黑夜冷启动 sugar-dark dark 0
 xcrun simctl spawn "$UDID" log show --last 15m --style compact --predicate 'process == "App"' > "$OUT/syslog.txt" 2>&1
 kill $MOCK 2>/dev/null
 ls -la "$OUT"

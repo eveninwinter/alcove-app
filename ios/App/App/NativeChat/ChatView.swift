@@ -165,6 +165,9 @@ struct ChatView: View {
     var body: some View {
         GeometryReader { root in
             let _ = AppDiag.count(store.loading ? "聊天页重画·loading=true" : "聊天页重画·loading=false")
+            // 陈璟：两次 body 的 store 是不是同一个（不是就是 ChatView 被重建了，不是判废）
+            let _ = AppDiag.count("store#\(ObjectIdentifier(store).hashValue & 0xFFFF)")
+            let _ = SimSwitch.printChanges(Self._printChanges)
             ZStack {
                 // The visible wall and every bubble lens share this same
                 // prepared image and coordinate system.
@@ -174,7 +177,7 @@ struct ChatView: View {
                     .measuresFrostedWall($frostedWall)
                     .ignoresSafeArea()
 
-                if theme.isSugar && !store.loading {
+                if theme.isSugar && (!store.loading || SimSwitch.noFix) {
                     // 1130 #6502 糖玻璃冷启动卡在「回家中」：探针报告——一开门就是糖玻璃时，聊天页头两下画完就再也不重画（记录到了、换主题都听不见），
                     // 开门那会儿跟天使主题唯一的差别就是这块玻璃卡。改成记录到了、消息列表跟它一起上，转圈那几秒只露壁纸
                     // 1129 糖玻璃：外圈露壁纸，中间一整块磨砂玻璃卡装聊天（上沿贴顶栏那排按钮下面，下沿停在底栏上面一小条缝）
@@ -369,7 +372,7 @@ struct ChatView: View {
             LocalImageViewer(image: img) { previewImage = nil }
         }
         .onAppear {
-            AppDiag.mark("chat:onAppear \(themeName)")
+            AppDiag.mark("chat:onAppear \(themeName) store#\(ObjectIdentifier(store).hashValue & 0xFFFF)")
             wallpaperStore.refresh(
                 themeName: themeName,
                 theme: theme,
@@ -12600,4 +12603,15 @@ struct ChatVideoPlayerScreen: View {
         }
         .onDisappear { player?.pause() }
     }
+}
+
+/// 1130 云端模拟器专用开关（手机上永远是 false / 什么都不做）
+enum SimSwitch {
+    #if targetEnvironment(simulator)
+    static let noFix = ProcessInfo.processInfo.environment["ALCOVE_NOFIX"] == "1"
+    static func printChanges(_ f: () -> Void) { f() }
+    #else
+    static let noFix = false
+    static func printChanges(_ f: () -> Void) {}
+    #endif
 }

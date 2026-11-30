@@ -8,17 +8,21 @@ URL = "https://alcove.ob-memory.uk/api/diag/app"
 def post(d):
     d["run"] = RUN
     req = urllib.request.Request(URL, data=json.dumps(d, ensure_ascii=False).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", "X-Alcove-Key": KEY})
+                                 headers={"Content-Type": "application/json", "X-Alcove-Key": KEY,
+                                          "User-Agent": "Alcove-Sim/1.0 (CFNetwork)"})
+    # 第一轮全丢了：Cloudflare 拦 Python 默认的 User-Agent。成没成都抬成注解，不登录也看得到
     try:
-        print(d["kind"], d.get("label", ""), urllib.request.urlopen(req, timeout=30).status)
+        print(f"::notice::post {d['kind']} {d.get('label','')} {urllib.request.urlopen(req, timeout=30).status}")
     except Exception as e:
-        print("post fail", d["kind"], e)
+        print(f"::warning::post fail {d['kind']} {d.get('label','')} {e}")
 
 def read(p, limit=150000):
     try: return open(p, encoding="utf-8", errors="replace").read()[-limit:]
     except Exception as e: return f"(读不到 {e})"
 
-post({"kind": "sim_requests", "text": read(f"{OUT}/requests.log")})
+post({"kind": "sim_requests", "sha": os.environ.get("GITHUB_SHA", "")[:7], "text": read(f"{OUT}/requests.log")})
+for f in sorted(glob.glob(f"{OUT}/*.stdout")):
+    post({"kind": "sim_stdout", "label": os.path.basename(f), "text": read(f, 150000)})
 post({"kind": "sim_diag", "text": read(f"{OUT}/diag.jsonl", 300000)})
 for f in sorted(glob.glob(f"{OUT}/*-sample.txt")):
     post({"kind": "sim_sample", "label": os.path.basename(f), "text": read(f, 120000)})

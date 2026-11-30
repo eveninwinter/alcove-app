@@ -63,6 +63,8 @@ class H(BaseHTTPRequestHandler):
             try: time.sleep(30)
             except Exception: pass
             return
+        if self.path.startswith("/api/history") and "before=" not in self.path:
+            time.sleep(3)   # 陈璟：别秒回，跟家里一样隔一会儿才到
         self._send(reply(self.path))
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0) or 0)
