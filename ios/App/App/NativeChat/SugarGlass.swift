@@ -31,28 +31,6 @@ enum SugarPalette {
 
     static func gloss(_ theme: AlcoveTheme) -> Gloss { theme.sugarBlack ? black : pink }
 
-    /// 1130 #6591 她：「每个色系都只有一种，调节不了颜色深浅」——原来换色只换色相（blendMode(.color)），明暗一直是原图的，
-    /// 深灰、浅灰选出来都是默认那个灰。下面这几个让选的那一下连深浅一起吃进去
-    static func rgba(_ c: Color) -> (r: Double, g: Double, b: Double, a: Double) {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a) else { return (1, 1, 1, 1) }
-        return (Double(min(1, max(0, r))), Double(min(1, max(0, g))), Double(min(1, max(0, b))), Double(min(1, max(0, a))))
-    }
-    static func lum(_ c: Color) -> Double { let v = rgba(c); return 0.299 * v.r + 0.587 * v.g + 0.114 * v.b }
-    /// 往白（t>0）或往黑（t<0）掺一点
-    static func mix(_ c: Color, _ t: Double) -> Color {
-        let v = rgba(c), to = t > 0 ? 1.0 : 0.0, k = abs(t)
-        return Color(red: v.r + (to - v.r) * k, green: v.g + (to - v.g) * k, blue: v.b + (to - v.b) * k)
-    }
-    /// 发送键她调过颜色：整颗亮面按她选的那个色重配（中间就是她选的色，上亮下深、描边再深一点），浅色上用深字
-    static func gloss(tint: Color, base: Gloss) -> Gloss {
-        let light = lum(tint) > 0.72
-        return Gloss(g1: mix(tint, 0.35), g2: mix(tint, 0), g3: mix(tint, -0.1), g4: mix(tint, -0.03),
-                     border: mix(tint, -0.18), fg: light ? hex(0x3E343A) : .white,
-                     fgShadow: light ? Color.white.opacity(0.6) : Color.black.opacity(0.25),
-                     stripeA: base.stripeA, stripeB: base.stripeB)
-    }
-
     /// 压在壁纸 / 玻璃上的字：名字 / 心跳 #5B4A55，模型那行 #9C8792；黑夜跟全屋按钮换成浅色（深色壁纸上看得清）
     static var name: Color { AlcoveAppearance.isDark ? hex(0xF4EEF2) : hex(0x5B4A55) }
     static var soft: Color { AlcoveAppearance.isDark ? hex(0xCDBFC8) : hex(0x9C8792) }
@@ -64,6 +42,26 @@ enum SugarPalette {
     static let ink = hex(0x3E343A)
     static let fieldBorder = hex(0xE9A3C2)
     static let heart = hex(0xF0659E)
+}
+
+
+/// 1130 #6591 她：「每个色系都只有一种，调节不了颜色深浅」。c9218af 让选的色连深浅一起吃，#6594 她：「特别丑，跟换色相的感觉完全不一样」
+/// ——深色、艳色直接成了实心塑料。改回：颜色照旧只换色调（果冻的淡和亮还在），深浅单独一根滑杆往深里压。
+/// 压法：先把原来的气泡整体乘暗，再盖她选的色调（.color），所以压深了颜色还是那个颜色，不会发脏。
+/// 白天黑夜各一套，存在 msgColorSugar(.Night).depthUser / depthAI 底下，壁纸方案按前缀一起存
+enum SugarDepth {
+    static let maxDarken = 0.85   // 拉到头：亮度剩 15%，灰就成了近黑
+    static func key(user: Bool, dark: Bool = AlcoveAppearance.isDark) -> String {
+        (dark ? "msgColorSugarNight." : "msgColorSugar.") + (user ? "depthUser" : "depthAI")
+    }
+    static func get(user: Bool, dark: Bool = AlcoveAppearance.isDark) -> Double {
+        min(1, max(0, UserDefaults.standard.double(forKey: key(user: user, dark: dark))))
+    }
+    static func set(_ v: Double, user: Bool, dark: Bool = AlcoveAppearance.isDark) {
+        if v < 0.005 { UserDefaults.standard.removeObject(forKey: key(user: user, dark: dark)) }
+        else { UserDefaults.standard.set(min(1, v), forKey: key(user: user, dark: dark)) }
+        MessagesPalette.bump()
+    }
 }
 
 /// 亮面糖果底：上半亮、中线一刀、下半深一点再回亮，顶上一片白高光，外面一圈描边
@@ -143,11 +141,10 @@ struct SugarPillLabel: View {
     let gloss: SugarPalette.Gloss
     var height: CGFloat = 32
     var fontSize: CGFloat = 13.5
-    var tint: Color? = nil      // 设置·气泡颜色里的「发送键」，她调过才换色（1130 #6591 起深浅也跟她选的走）
+    var tint: Color? = nil      // 设置·气泡颜色里的「发送键」，她调过才换色（只换色相，亮面明暗不动）
 
     var body: some View {
-        let gloss = tint.map { SugarPalette.gloss(tint: $0, base: self.gloss) } ?? self.gloss
-        return HStack(spacing: 5) {
+        HStack(spacing: 5) {
             if let systemName {
                 Image(systemName: systemName).font(.system(size: fontSize * 0.95, weight: .bold))
             }
@@ -157,7 +154,13 @@ struct SugarPillLabel: View {
         .shadow(color: gloss.fgShadow, radius: 0, x: 0, y: -1)
         .padding(.horizontal, 13)
         .frame(height: height)
-        .background(SugarGlossFill(shape: Capsule(), gloss: gloss))
+        .background {
+            if let tint {
+                SugarGlossFill(shape: Capsule(), gloss: gloss).overlay(tint.blendMode(.color)).compositingGroup().clipShape(Capsule())
+            } else {
+                SugarGlossFill(shape: Capsule(), gloss: gloss)
+            }
+        }
         .contentShape(Capsule())
     }
 }
@@ -168,8 +171,10 @@ struct SugarPillLabel: View {
 /// 身子的明暗按原图正中那一列取色：上半截贴着顶、下半截贴着底，中间拉长。边框任何大小都是同一根细线。
 struct SugarBubble<Content: View>: View {
     let isUser: Bool
-    /// 设置·气泡颜色里她调过才有：1130 #6591 起整个气泡就是她选的那个色（深浅也算），原图的高光、渐变、边框按明暗叠在上面
+    /// 设置·气泡颜色里她调过才有：只换色相和饱和度，明暗（高光、渐变、边框）原样
     var tint: Color? = nil
+    /// 1130 #6594 深浅：0 原样，1 压到最深（SugarDepth）
+    var depth: Double = 0
     /// 字离气泡上下边（设置里「气泡上下留白」，默认 7）
     var padV: CGFloat = 7
     /// 正文字号（设置里的字号），用来算单行气泡多高 → 两头半圆的半径
@@ -188,7 +193,7 @@ struct SugarBubble<Content: View>: View {
             .padding(.vertical, padV)
             .frame(minWidth: radius * 2)
             .padding(.bottom, tail)
-            .background(SugarBubbleBack(isUser: isUser, radius: radius, tint: tint))
+            .background(SugarBubbleBack(isUser: isUser, radius: radius, tint: tint, depth: depth))
     }
 }
 
@@ -237,6 +242,7 @@ struct SugarBubbleBack: View {
     let isUser: Bool
     let radius: CGFloat
     var tint: Color? = nil
+    var depth: Double = 0
 
     private static func c(_ v: UInt32) -> Color {
         Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
@@ -282,47 +288,16 @@ struct SugarBubbleBack: View {
                 .mask(rimMask)
                 .clipShape(shape)
                 shape.stroke(border, lineWidth: 2).clipShape(shape)
-                if let tint {
-                    // 她选的色带透明度时，透出来的是原来的气泡
-                    tinted(tint, shape: shape, h: h, r: r, total: total, rimMask: rimMask)
-                        .opacity(SugarPalette.rgba(tint).a)
+                if depth > 0 {
+                    shape.fill(Color(white: 1 - SugarDepth.maxDarken * depth)).blendMode(.multiply)
                 }
             }
+            // 压深了再把色调盖回去；她的粉没换过色也要盖，不然乘暗的粉发灰
+            .overlay { if let t = tint ?? (depth > 0 && isUser ? Self.c(0xF4DAE8) : nil) { t.blendMode(.color) } }
             .compositingGroup()
             .clipShape(shape)
         }
         .allowsHitTesting(false)
-    }
-
-    /// 她调过颜色的气泡：底子是她选的色本身；原图的明暗换成灰度，以身子中段为准——比它暗的地方（下沿、细边、边框）乘上去压暗，
-    /// 比它亮的地方（顶上那条高光、两头亮边）用白提亮。所以深灰选出来就是深灰，浅灰就是浅灰，亮面的样子还在
-    private func tinted(_ tint: Color, shape: SugarBubbleShape, h: CGFloat, r: CGFloat, total: CGFloat,
-                        rimMask: LinearGradient) -> some View {
-        let src = isUser ? Self.her : Self.him
-        func l(_ v: UInt32) -> Double {
-            0.299 * Double((v >> 16) & 0xFF) / 255 + 0.587 * Double((v >> 8) & 0xFF) / 255 + 0.114 * Double(v & 0xFF) / 255
-        }
-        let mid = l(src.min { abs($0.0 - 0.5) < abs($1.0 - 0.5) }!.1)   // 身子中段的亮度＝她选的那个色
-        func at(_ f: CGFloat) -> CGFloat {
-            let y = f < 0.5 ? f * 2 * r : h - (1 - f) * 2 * r
-            return min(1, max(0, y / total))
-        }
-        let shade = src.map { (f, v) in Gradient.Stop(color: Color(white: min(1, l(v) / mid)), location: at(f)) }
-        // 高光跟着颜色收：浅色上跟原图一样亮，越深越收（深色上整道白会像贴了条胶带）
-        let k = 0.3 + 0.7 * pow(SugarPalette.lum(tint), 2)
-        let lift = src.map { (f, v) in Gradient.Stop(color: Color.white.opacity(k * max(0, (l(v) - mid) / max(0.01, 1 - mid))), location: at(f)) }
-        let opaque: Color = { let v = SugarPalette.rgba(tint); return Color(red: v.r, green: v.g, blue: v.b) }()
-        let band = Color(white: min(1, l(isUser ? 0xD8BACB : 0xD9D5D8) / mid))
-        let border = Color(white: min(1, l(isUser ? 0xC0A0B4 : 0xBCB5BA) / mid))
-        return ZStack {
-            shape.fill(opaque)
-            shape.fill(LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)).blendMode(.multiply)
-            shape.fill(LinearGradient(stops: lift, startPoint: .top, endPoint: .bottom))
-            shape.stroke(Color.white.opacity(0.9 * k), lineWidth: 5).mask(rimMask).clipShape(shape)
-            shape.stroke(band, lineWidth: 2.4).mask(rimMask).clipShape(shape).blendMode(.multiply)
-            shape.stroke(border, lineWidth: 2).clipShape(shape).blendMode(.multiply)
-        }
-        .compositingGroup()
     }
 }
 

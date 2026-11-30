@@ -5665,6 +5665,7 @@ struct MessageRow: View {
                         // 1129 #6450 改成代码画：上下留白（默认 7）、字号都跟设置走
                         AnyView(SugarBubble(isUser: isUser,
                                             tint: MessagesPalette.thStored(isUser ? .bubbleUser : .bubbleAI),
+                                            depth: SugarDepth.get(user: isUser),
                                             padV: BubblePadV.apply(7, bubblePadV),
                                             fontSize: CGFloat(fontSize)) {
                             VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {

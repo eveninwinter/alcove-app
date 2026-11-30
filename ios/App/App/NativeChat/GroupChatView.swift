@@ -92,8 +92,7 @@ enum GroupLook {
     static func bubbleKey(_ who: String) -> String { "groupBubble." + (AlcoveAppearance.isDark ? "night." : "") + who }
 
     /// 隅没调过也给一点淡蓝，跟陈璟的灰分开
-    /// 1130 #6591 糖玻璃气泡换色起深浅也跟着选的色走：原来 B7CFEA 只取色相、亮度是原图的，画出来≈DEEEFF，照画出来的那个色写，样子不变
-    static let yuDefault = Color(red: 0xDE/255, green: 0xEE/255, blue: 0xFF/255)
+    static let yuDefault = Color(red: 0xB7/255, green: 0xCF/255, blue: 0xEA/255)
 
     static func tint(_ who: String) -> Color? {
         if let hex = UserDefaults.standard.string(forKey: bubbleKey(who)), let c = Color(hexString: hex) { return c }

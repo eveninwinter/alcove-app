@@ -2435,12 +2435,15 @@ private struct BubbleAppearanceSettingsView: View {
             VStack(spacing: 12) {
                 if chatTheme.isSugar { EmptyView() }   // 1129 糖玻璃的气泡是定好的果冻图，没有玻璃 / 整泡那些选项，只调颜色
                 else if chatTheme.isTreehouse { treehouseGlassPicker; treehouseBubbleModePicker } else { bubbleStylePicker }
-                ForEach(paletteItems) { item in colorRow(item) }
+                ForEach(paletteItems) { item in
+                    colorRow(item)
+                    if chatTheme.isSugar && (item == .bubbleUser || item == .bubbleAI) { depthRow(user: item == .bubbleUser) }
+                }
                 if !chatTheme.isSugar { frostTintRows }
                 swapSidesButton
             }
             Text(chatTheme.isSugar
-                 ? "糖玻璃的颜色单独存一套，白天、黑夜各一套，跟全屋的日夜开关走；气泡换色只换颜色，形状、高光、边框的明暗不动；每项的默认只恢复该项。"
+                 ? "糖玻璃的颜色单独存一套，白天、黑夜各一套，跟全屋的日夜开关走；气泡换色只换色调，要深一点拉下面的「深浅」；每项的默认只恢复该项。"
                  : chatTheme.isTreehouse
                  ? "Sanctus 的气泡与颜色跟信息主题分开存；白天、黑夜各一套，跟全屋的日夜开关走；每项的默认只恢复该项。"
                  : "预设一点就换；「自定义」里有色轮和吸管，可以直接从壁纸上吸颜色；每项的「默认」只回这一项。夜里、白天各存一套，跟全屋的日夜开关走；普通、玻璃也各一套。现在调的是\(bubbleGlass ? "玻璃" : "普通")·\(chatTheme.isDark ? "夜里" : "白天")这套")
@@ -2541,6 +2544,26 @@ private struct BubbleAppearanceSettingsView: View {
         }
     }
 
+    /// 1130 #6594 糖玻璃气泡的深浅：颜色只换色调，深浅单独拉（SugarDepth），最左原样
+    private func depthRow(user: Bool) -> some View {
+        let dark = paletteDark
+        let binding = Binding<Double>(
+            get: { _ = paletteStamp; return SugarDepth.get(user: user, dark: dark) },
+            set: { SugarDepth.set($0, user: user, dark: dark) })
+        let v = SugarDepth.get(user: user, dark: dark)
+        return HStack(spacing: 8) {
+            Text("深浅")
+                .font(.system(size: 12))
+                .frame(width: 84, alignment: .leading)
+            Slider(value: binding, in: 0...1)
+                .tint(panelTheme.fyAccent)
+            Text(v < 0.005 ? "原样" : "\(Int((v * 100).rounded()))")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(panelTheme.textDim)
+                .frame(width: 30, alignment: .trailing)
+        }
+    }
+
     /// 1016 #3935 她：「调色盘 我俩分开调节 默认就是现在的颜色」——毛玻璃上面那层的颜色，只在玻璃气泡＋毛玻璃时出现
     /// 1022 #4223 她要的：我的 / 他的气泡互相调换——气泡颜色、气泡里正文颜色一起换（玻璃下毛玻璃色调也换）。
     /// 只换眼下这一套（信息 / Sanctus、白天 / 黑夜、普通 / 玻璃各存各的）；再点一次就换回来
@@ -2564,6 +2587,10 @@ private struct BubbleAppearanceSettingsView: View {
         for (a, b) in [(MessagesPalette.Item.bubbleUser, MessagesPalette.Item.bubbleAI), (.textUser, .textAI)] {
             let ca = cur(a), cb = cur(b)
             put(a, cb); put(b, ca)
+        }
+        if chatTheme.isSugar {   // 深浅跟着气泡一起换
+            let du = SugarDepth.get(user: true, dark: dark), da = SugarDepth.get(user: false, dark: dark)
+            SugarDepth.set(da, user: true, dark: dark); SugarDepth.set(du, user: false, dark: dark)
         }
         if chatTheme.isMessages && !chatTheme.isKakao && (th ? thGlass : bubbleGlass) && glassKind == "fog" {
             let u = FrostTint.current(user: true, dark: dark), h = FrostTint.current(user: false, dark: dark)
