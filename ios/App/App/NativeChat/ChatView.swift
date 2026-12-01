@@ -5335,9 +5335,7 @@ struct MessageRow: View {
             }
             if !isUser {
                 // 晨报和旅行卡片是整行居中的东西，不吃我这边气泡的右侧留白
-                Spacer(minLength: (msg.morningPaperDate != nil || msg.journeyCard != nil || isTarotRow || !islandRun.isEmpty) ? 0
-                       : (msg.choiceCard != nil ? 34 : (theme.isPaper ? 15
-                          : ((theme.isKakao && kakaoShowAvatar) ? 40 : 48))))
+                Spacer(minLength: aiRowTrailReserve)
             }
         }
         .padding(.leading, theme.isPaper && !isUser && msg.morningPaperDate == nil && msg.journeyCard == nil && !isTarotRow ? 12 : 0)
@@ -5971,6 +5969,21 @@ struct MessageRow: View {
     /// 一行里只有光气泡时就一点也不多占，两边看起来才一样齐。
     private var rowPartGap: CGFloat { theme.isPaper && !isUser ? 10 : 7 }
 
+    /// 他那边一行右侧让出的空（body 里那根 Spacer 的最短长度）。晨报、旅行、塔罗、晴岛那组整行居中，不让。
+    private var aiRowTrailReserve: CGFloat {
+        (msg.morningPaperDate != nil || msg.journeyCard != nil || isTarotRow || !islandRun.isEmpty) ? 0
+            : (msg.choiceCard != nil ? 34 : (theme.isPaper ? 15
+               : ((theme.isKakao && kakaoShowAvatar) ? 40 : 48)))
+    }
+
+    /// 1129 她：旁白展开那块几乎占满左右，右边只比左边多一点点。
+    /// 1201 她截图：天使主题下挂着晴岛那组的一轮，旁白冲出屏幕右边——那种行本来就不让 48，原来写死 -29 就多推了 29。
+    /// 改成按这一行实际让了多少来补：旁白右边离列表边固定留这么多（糖玻璃 19＝原来 48-29 不变；天使左边 16，右边留 8＋列表 12＝20）
+    private var thProcessTrailing: CGFloat {
+        guard theme.isTreehouse else { return 0 }
+        return (theme.isSugar ? 19 : 8) - aiRowTrailReserve
+    }
+
     private var hasProcess: Bool {
         !turnBlocks.isEmpty || visibleChatThought != nil || trailWorthShowing
     }
@@ -6000,7 +6013,7 @@ struct MessageRow: View {
               }
                 if processOpen {
                     // 1129 她：「旁白的左右占比大一点，几乎占满左右，右边只留比左边大一点点的空隙」（糖玻璃、天使主题一样）——
-                    // 这块跟他的气泡同一列，那一列右边固定让 48；树屋骨架下只让旁白往右多伸 29（左≈26、右≈30），气泡不动。
+                    // 这块跟他的气泡同一列，只让旁白往右伸、气泡不动；伸多少看 thProcessTrailing（1201 按这一行实际让的空来算）。
                     // 包一层 AnyView：这串在消息行里，别再加深类型（384 那次栈撑爆）
                     AnyView(VStack(alignment: .leading, spacing: 8) {
                         if !turnBlocks.isEmpty {
@@ -6029,7 +6042,7 @@ struct MessageRow: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .padding(.trailing, theme.isTreehouse ? -29 : 0))
+                    .padding(.trailing, thProcessTrailing))
                     .transition(.opacity)
                 }
             }
