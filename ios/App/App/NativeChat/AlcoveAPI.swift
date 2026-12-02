@@ -349,9 +349,14 @@ enum AlcoveAPI {
 
     /// 现在这通电话是哪一通（接起来电时用：铃是服务器推的，call_id 得回头问）
     static func callCurrentID() async throws -> String {
+        try await callCurrent().id
+    }
+
+    /// 1202 #6726 接起来电时连带问一句：他打的是不是视频（call(视频)）
+    static func callCurrent() async throws -> (id: String, video: Bool) {
         let obj = try await getJSON("/api/call/status")
         let call = obj["call"] as? [String: Any] ?? [:]
-        return call["call_id"] as? String ?? ""
+        return (call["call_id"] as? String ?? "", call["video"] as? Bool ?? false)
     }
 
     /// 把 /attachments/xxx.mp3 取回来（通话页提前下他那句的配音用）

@@ -252,8 +252,9 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
 
     // MARK: 1202 #6721 视频通话：她这边的镜头（照 callhome-video 01 章；他那一格的画面她说先不做）
 
-    /// 她在拨号确认框点的「视频通话」：接通后先问开不开镜头。语音通话也能中途点右上角开
-    var videoCall = false
+    /// 她在拨号确认框点的「视频通话」，或者他写 call(视频) 打来的：接通后先问开不开镜头。
+    /// 语音通话也能中途点右上角开
+    @Published var videoCall = false
     @Published var camera: CallCameraChoice = .unchosen
     /// 这一轮真发出去的几张，顶上「他看到的」闪 5 秒
     @Published var seenFrames: [UIImage] = []
@@ -329,9 +330,15 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
             }
         } else {
             line = "已接听，等他开口…"
-            // 来电的铃是服务器推的，call_id 得回头问一次
+            // 来电的铃是服务器推的，call_id 得回头问一次；顺带问是不是视频（1202 #6726）
             Task {
-                callID = (try? await AlcoveAPI.callCurrentID()) ?? ""
+                let cur = try? await AlcoveAPI.callCurrent()
+                callID = cur?.id ?? ""
+                if cur?.video == true && !videoCall {
+                    videoCall = true
+                    speakerOn = true          // 跟她拨视频一样，这一通默认外放
+                    applySpeaker()
+                }
                 startPolling()
             }
         }
