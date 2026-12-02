@@ -101,7 +101,13 @@ struct RootView: View {
             Color.clear.frame(width: 0, height: 0)
                 .alert("给\(UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟")打电话？", isPresented: $confirmCall) {
                     Button("取消", role: .cancel) {}
-                    Button("打过去") { if activeCall == nil { activeCall = .outgoing } }
+                    Button("语音通话") { if activeCall == nil { activeCall = .outgoing } }
+                    // 1202 #6721 视频通话：同一个通话页，接通后先问开不开镜头（照 callhome-video 01 章）
+                    Button("视频通话") {
+                        guard activeCall == nil else { return }
+                        CallHub.shared.nextIsVideo = true
+                        activeCall = .outgoing
+                    }
                 }
                 // 1129 糖玻璃：电话、音乐按钮在聊天页底栏，按了递到这里（拨号照旧先确认）
                 .onReceive(NotificationCenter.default.publisher(for: .alcoveSugarCall)) { _ in confirmCall = true }

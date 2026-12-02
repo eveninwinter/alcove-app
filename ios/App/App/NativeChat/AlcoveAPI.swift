@@ -338,8 +338,9 @@ enum AlcoveAPI {
 
     /// 她拨出：asleep=true 是睡眠闸门没放行（没接通）。
     /// 0831 任务#1195：顺带把 call_id 带回来——通话页靠它去取这一通的记录
-    static func callDial() async throws -> (ok: Bool, asleep: Bool, callID: String) {
-        let obj = try await postJSON("/api/call/dial", body: [:])
+    /// 1202 #6721：video=true 是她点的「视频通话」，服务端给他的拨号场记换成视频那份
+    static func callDial(video: Bool = false) async throws -> (ok: Bool, asleep: Bool, callID: String) {
+        let obj = try await postJSON("/api/call/dial", body: video ? ["video": true] : [:])
         let call = obj["call"] as? [String: Any] ?? [:]
         return (obj["ok"] as? Bool ?? false,
                 obj["asleep"] as? Bool ?? false,
@@ -371,9 +372,11 @@ enum AlcoveAPI {
     }
 
     /// 通话里她说的一段：录音 → 听写并注入主聊天，返回转写文本
-    static func callSay(audio: Data) async throws -> String {
-        let obj = try await postJSON("/api/call/say",
-                                     body: ["audio_b64": audio.base64EncodedString()])
+    /// 1202 #6721 视频通话：video＝这一轮的镜头状态和画面（callVideoBody 拼的），纯语音通话传 nil
+    static func callSay(audio: Data, video: [String: Any]? = nil) async throws -> String {
+        var body: [String: Any] = ["audio_b64": audio.base64EncodedString()]
+        if let video { body["video"] = video }
+        let obj = try await postJSON("/api/call/say", body: body)
         guard let text = obj["text"] as? String, !text.isEmpty else {
             throw URLError(.badServerResponse)
         }
@@ -381,9 +384,24 @@ enum AlcoveAPI {
     }
 
     /// 0927 她要的：通话里打字说。后端不听写，直接当她这句注入、落通话记录
-    static func callSayText(_ text: String) async throws {
-        let obj = try await postJSON("/api/call/say", body: ["text": text])
+    static func callSayText(_ text: String, video: [String: Any]? = nil) async throws {
+        var body: [String: Any] = ["text": text]
+        if let video { body["video"] = video }
+        let obj = try await postJSON("/api/call/say", body: body)
         guard obj["ok"] as? Bool == true else { throw URLError(.badServerResponse) }
+    }
+
+    /// 1202 #6721 他写了 ⟪看一眼⟫：念完拍一下送回去。她没说话，不进通话记录
+    static func callPeek(video: [String: Any]) async throws {
+        let obj = try await postJSON("/api/call/say", body: ["peek": true, "video": video])
+        guard obj["ok"] as? Bool == true else { throw URLError(.badServerResponse) }
+    }
+
+    /// 拼 /call/say 的 video 字段：{"camera": unchosen|off|front|back, "frames": [base64…], "pinned": 钉住张数}
+    static func callVideoBody(camera: String, shot: CallShot?) -> [String: Any] {
+        ["camera": camera,
+         "frames": (shot?.jpegs ?? []).map { $0.base64EncodedString() },
+         "pinned": shot?.pinned ?? 0]
     }
 
     /// ‼️0831 任务#1195 起没人调这个了，留着只为手工排查用。

@@ -53,11 +53,15 @@ final class CallHub: ObservableObject {
     @Published private(set) var session: CallSessionModel?
     private(set) var kind: CallKind = .outgoing
     private var pageVisible = false
+    /// 1202 #6721 她在拨号确认框里点的是「视频通话」：下一通新建的会话带上，用一次就清
+    var nextIsVideo = false
 
     /// 通话页要一个会话：有活着的就给它，没有就新建
     func session(for kind: CallKind) -> CallSessionModel {
-        if let s = session { return s }
+        if let s = session { nextIsVideo = false; return s }
         let s = CallSessionModel()
+        s.videoCall = nextIsVideo && kind == .outgoing
+        nextIsVideo = false
         self.kind = kind
         session = s
         s.onEnded = { [weak self] in self?.ended() }
@@ -246,6 +250,29 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
     private var audioCache: [Int: Data] = [:]
     private var downloading: Set<Int> = []
 
+    // MARK: 1202 #6721 视频通话：她这边的镜头（照 callhome-video 01 章；他那一格的画面她说先不做）
+
+    /// 她在拨号确认框点的「视频通话」：接通后先问开不开镜头。语音通话也能中途点右上角开
+    var videoCall = false
+    @Published var camera: CallCameraChoice = .unchosen
+    /// 这一轮真发出去的几张，顶上「他看到的」闪 5 秒
+    @Published var seenFrames: [UIImage] = []
+    /// 钉住了几张（小窗角上那个数）
+    @Published var pinnedCount = 0
+    let cam = CallCamera()
+    private var seenClear: Task<Void, Never>?
+    /// 关了再开回到上次那颗镜头，不写死前置（01 坑 1.3）
+    private var lastLens: String {
+        get { UserDefaults.standard.string(forKey: "callCameraLens") ?? CallCameraChoice.front.rawValue }
+        set { UserDefaults.standard.set(newValue, forKey: "callCameraLens") }
+    }
+    /// ⟪看一眼⟫：处理过的他那句；她开口之前最多看一次（01 第 3 节）
+    private var peekDone: Set<Int> = []
+    private var peekArmed = true
+    private var peekTask: Task<Void, Never>?
+    /// 他想看一眼、可镜头关着：状态行一直提醒她，她这时开镜头就直接给他看
+    private var wantsLook = false
+
     func start(kind: CallKind) {
         guard !started else { return }
         started = true
@@ -253,7 +280,12 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         try? session.setCategory(.playAndRecord, mode: .voiceChat,
                                  options: [.defaultToSpeaker, .allowBluetooth])
         try? session.setActive(true)
+        // 1202 #6721 视频通话手机拿在面前，听筒听不见：这一通默认外放（不改她存的选择）
+        if videoCall { speakerOn = true }
         applySpeaker()
+        cam.onRouteTouched = { [weak self] in
+            Task { @MainActor in self?.applySpeaker() }
+        }
         // 插拔耳机、连蓝牙、CallKit 接管会话都会把扬声器覆盖冲掉，路线一变就按她的选择再按一次。
         // 覆盖本身也会发一次路线变化，跳过那一种，别自己跟自己打转。
         routeObserver = NotificationCenter.default.addObserver(
@@ -277,7 +309,7 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
             line = "拨号中…"
             Task {
                 do {
-                    let r = try await AlcoveAPI.callDial()
+                    let r = try await AlcoveAPI.callDial(video: videoCall)
                     if r.asleep {
                         line = "他睡着了，没接通"
                         try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -356,7 +388,8 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         guard let next = pending else {
             speaking = false
             playingID = nil
-            if !recording && !busy { line = "到你说" }
+            if !recording && !busy { line = wantsLook ? "他想看看你，开镜头给他看？" : "到你说" }
+            checkPeek()
             return
         }
         // 配音还没到（服务端在做 / 还在下载）：等下一轮，别把这句跳过去
@@ -411,6 +444,7 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         guard !recording, !closed else { return }
         if armed == nil { armRecorder() }
         guard let rec = armed, let url = armedURL else { return }
+        herTurnStarted()
         armed = nil
         armedURL = nil
         recorder = rec
@@ -432,9 +466,10 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         recURL = nil
         busy = true
         line = "听写中…"
+        let video = videoBody()      // 帧跟这一段一起走，不多等一轮
         Task {
             defer { busy = false }
-            if (try? await AlcoveAPI.callSay(audio: data)) != nil {
+            if (try? await AlcoveAPI.callSay(audio: data, video: video)) != nil {
                 line = "他听到了，等回话…"
                 await refreshTurns()      // 自己那句立刻上屏，不等下一轮轮询
             } else {
@@ -547,10 +582,12 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
     func sendText(_ text: String) async -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !closed else { return false }
+        herTurnStarted()
         busy = true
         defer { busy = false }
+        let video = videoBody()
         do {
-            try await AlcoveAPI.callSayText(t)
+            try await AlcoveAPI.callSayText(t, video: video)
             line = "他看到了，等回话…"
             await refreshTurns()
             return true
@@ -558,6 +595,123 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
             line = "没发出去，再发一次？"
             return false
         }
+    }
+
+    // MARK: 镜头（1202 #6721）
+
+    /// 开关、翻转都走这一个入口——绕过它 lastLens 就不更新了（01 坑 1.3）
+    func chooseCamera(_ c: CallCameraChoice) {
+        guard !closed else { return }
+        switch c {
+        case .front, .back:
+            Task {
+                // 系统相机权限弹窗只在第一次开镜头时出（去不掉）
+                guard await CallCamera.ensureAccess() else {
+                    camera = .off
+                    line = "相机没给权限，去设置里打开"
+                    return
+                }
+                guard !closed else { return }
+                camera = c
+                lastLens = c.rawValue
+                cam.use(c == .front ? .front : .back)
+                UIApplication.shared.isIdleTimerDisabled = true   // 开着镜头别自己锁屏
+                if wantsLook && peekTask == nil {
+                    // 他刚才想看、她这才开镜头：等镜头攒出一两张就给他看
+                    wantsLook = false
+                    peekArmed = false
+                    peekTask = Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: 1_200_000_000)
+                        guard !Task.isCancelled else { return }
+                        await self?.firePeek()
+                    }
+                }
+            }
+        case .off, .unchosen:
+            camera = c
+            cam.stop()
+            pinnedCount = 0
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    func toggleCamera() {
+        if camera.isOn { chooseCamera(.off) }
+        else { chooseCamera(CallCameraChoice(rawValue: lastLens) ?? .front) }
+    }
+
+    func flipCamera() {
+        guard camera.isOn else { return }
+        chooseCamera(camera == .front ? .back : .front)
+    }
+
+    /// 长按小窗 / 眼睛键：钉住当下这一帧，跟她下一句一起走
+    func pinFrame() -> Bool {
+        guard camera.isOn, let n = cam.pin() else { return false }
+        pinnedCount = n
+        return true
+    }
+
+    /// 右上角眼睛键：钉住这一帧，替她发一句「给你看」（长按藏得太深，01 第 3 节）
+    func showHim() async {
+        guard pinFrame() else { return }
+        _ = await sendText("给你看")
+    }
+
+    /// 这一轮的 video 字段。纯语音通话、镜头从没碰过 → nil，服务端一个字不加
+    private func videoBody() -> [String: Any]? {
+        guard videoCall || camera != .unchosen else { return nil }
+        let shot = camera.isOn ? cam.take() : nil
+        pinnedCount = 0
+        if let shot { flashSeen(shot.jpegs) }
+        return AlcoveAPI.callVideoBody(camera: camera.rawValue, shot: shot)
+    }
+
+    private func flashSeen(_ jpegs: [Data]) {
+        seenFrames = jpegs.compactMap(UIImage.init(data:))
+        seenClear?.cancel()
+        seenClear = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.seenFrames = []
+        }
+    }
+
+    /// 她一开口（按下说 / 发字）：他要的那一眼作废，下一回又能看一次
+    private func herTurnStarted() {
+        peekTask?.cancel()
+        peekTask = nil
+        peekArmed = true
+        wantsLook = false
+    }
+
+    /// 他最后一句写了 ⟪看一眼⟫ 且已经念完：0.7 秒后拍当下一张送回去
+    private func checkPeek() {
+        guard peekArmed, peekTask == nil, !recording, !busy, !closed,
+              let t = turns.last, !t.isMine, t.peek,
+              playedIDs.contains(t.id), !peekDone.contains(t.id) else { return }
+        peekDone.insert(t.id)
+        guard camera.isOn else {
+            wantsLook = true
+            line = "他想看看你，开镜头给他看？"
+            return
+        }
+        peekArmed = false
+        peekTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.firePeek()
+        }
+    }
+
+    private func firePeek() async {
+        defer { peekTask = nil }
+        guard !closed, !recording, camera.isOn, let jpeg = cam.glance() else { return }
+        flashSeen([jpeg])
+        line = "给他看了一眼，等回话…"
+        let video = AlcoveAPI.callVideoBody(camera: camera.rawValue,
+                                            shot: CallShot(jpegs: [jpeg], pinned: 0))
+        try? await AlcoveAPI.callPeek(video: video)
     }
 
     // MARK: 收线
@@ -570,6 +724,10 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         player?.stop()
         recorder?.stop()
         timer?.invalidate()
+        peekTask?.cancel(); peekTask = nil
+        seenClear?.cancel()
+        cam.stop()
+        UIApplication.shared.isIdleTimerDisabled = false
         if let o = hangupObserver { NotificationCenter.default.removeObserver(o) }
         if let o = routeObserver { NotificationCenter.default.removeObserver(o) }
         if isOutgoing { CallManager.shared.endOutgoing() }
@@ -749,39 +907,20 @@ struct CallView: View {
     @FocusState private var typing: Bool
     /// 她翻上去看前面的话时，新的一句别把她拽回底
     @State private var nearBottom = true
+    // 1202 #6721 视频通话：她那一格（FaceTime 式小窗，照 callhome-video 02 第 5 节）
+    @State private var swapped = false          // true＝她的镜头铺满，他那格缩成小窗
+    @State private var corner: TileCorner = .topTrailing
+    @State private var drag: CGSize = .zero
+    @State private var pinFlash = false
+    @State private var justPinned = false       // 长按松手那一下别再算成「点一下对调」
+
+    enum TileCorner { case topLeading, topTrailing, bottomLeading, bottomTrailing }
+    private static let tileSize = CGSize(width: 104, height: 146)
 
     var body: some View {
-        ZStack {
-            CallWallpaper()
-                .onTapGesture { typing = false }
-            VStack(spacing: 0) {
-                header
-                transcript
-                    .padding(.top, 14)
-                controls
-                inputBar
-            }
-            // 0902 她要的缩小键：左上角，跟微信一个位置；计时挪到右上角
-            VStack {
-                HStack {
-                    Button(action: onMinimize) {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(CallSkin.onWall)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    Spacer()
-                    Text(String(format: "%02d:%02d", session.seconds / 60, session.seconds % 60))
-                        .font(.system(size: 14, design: .monospaced))
-                        .foregroundColor(CallSkin.onWall)
-                        .padding(.trailing, 20)
-                }
-                .padding(.leading, 10)
-                .padding(.top, 6)
-                Spacer()
-            }
+        GeometryReader { outer in
+            callStage(safe: outer.safeAreaInsets)
+                .frame(width: outer.size.width, height: outer.size.height)
         }
         .onAppear {
             CallHub.shared.pageShown()
@@ -789,7 +928,259 @@ struct CallView: View {
             // 头像是一大串 base64，别每秒跟着计时重新解一遍
             if avatar == nil { avatar = Self.decodeAvatar(avatarDataURL) }
         }
+        // 镜头关了就回到默认：不然再开镜头时，满屏突然变成她自己
+        .onChange(of: session.camera) { c in
+            if !c.isOn { swapped = false }
+        }
         .interactiveDismissDisabled()
+    }
+
+    /// 层次：壁纸 → 她的镜头（对调后铺满，在字底下）→ 通话内容 → 小窗（她的镜头或他那格）→ 顶上一排键
+    private func callStage(safe: EdgeInsets) -> some View {
+        ZStack {
+            CallWallpaper()
+                .onTapGesture { typing = false }
+            cameraLayer(safe: safe)
+                .zIndex(swapped ? 0.5 : 3)
+            VStack(spacing: 0) {
+                header
+                transcript
+                    .padding(.top, 14)
+                if session.videoCall && session.camera == .unchosen {
+                    cameraChoice
+                }
+                controls
+                inputBar
+            }
+            .zIndex(1)
+            hisMiniLayer(safe: safe)
+                .zIndex(3)
+            topBar
+                .zIndex(4)
+        }
+    }
+
+    // 0902 她要的缩小键：左上角，跟微信一个位置；计时挪到右上角
+    // 1202 #6721：计时左边加镜头开关；镜头开着再多眼睛（给他看这一帧）和翻转
+    private var topBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Button(action: onMinimize) {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(CallSkin.onWall)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if session.camera.isOn {
+                    topKey("eye", on: false) { Task { await session.showHim() } }
+                        .accessibilityLabel("给他看这一帧")
+                    topKey("arrow.triangle.2.circlepath.camera", on: false) { session.flipCamera() }
+                        .accessibilityLabel("翻转镜头")
+                }
+                topKey(session.camera.isOn ? "video.fill" : "video.slash.fill", on: session.camera.isOn) {
+                    session.toggleCamera()
+                }
+                .accessibilityLabel(session.camera.isOn ? "关镜头" : "开镜头")
+                Text(String(format: "%02d:%02d", session.seconds / 60, session.seconds % 60))
+                    .font(.system(size: 14, design: .monospaced))
+                    .foregroundColor(CallSkin.onWall)
+                    .padding(.leading, 6)
+                    .padding(.trailing, 20)
+            }
+            .padding(.leading, 10)
+            .padding(.top, 6)
+            if !session.seenFrames.isEmpty {
+                seenStrip
+            }
+            Spacer()
+        }
+        .animation(.easeInOut(duration: 0.2), value: session.seenFrames.isEmpty)
+    }
+
+    private func topKey(_ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(on ? CallSkin.ink : CallSkin.onWall)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(on ? Color.white : CallSkin.glass))
+                .overlay(Circle().stroke(CallSkin.glassLine, lineWidth: on ? 0 : 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 这一轮真发出去的几张，闪 5 秒（01 第 2 节）：她知道他看见了什么
+    private var seenStrip: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                ForEach(Array(session.seenFrames.enumerated()), id: \.offset) { _, img in
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 38, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(Color.white.opacity(0.6), lineWidth: 0.8))
+                }
+            }
+            Text("他看到的")
+                .font(.system(size: 10.5))
+                .foregroundColor(CallSkin.onWallDim)
+        }
+        .padding(.leading, 18)
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+
+    // MARK: 1202 #6721 她的镜头
+
+    /// 预览只建一个：小窗 / 铺满对调时只改它的大小和位置（02 第 5 节）
+    @ViewBuilder
+    private func cameraLayer(safe: EdgeInsets) -> some View {
+        if session.camera.isOn {
+            GeometryReader { geo in
+                let full = geo.size
+                let big = swapped
+                let size = big ? full : Self.tileSize
+                let pos = big ? CGPoint(x: full.width / 2, y: full.height / 2)
+                              : tileCenter(full: full, safe: safe)
+                CallCameraPreview(session: session.cam.session)
+                    // 铺满时压一层淡黑，上面的白字才看得清
+                    .overlay(Color.black.opacity(big ? 0.3 : 0).allowsHitTesting(false))
+                    .overlay(Color.white.opacity(pinFlash ? 0.6 : 0).allowsHitTesting(false))
+                    .overlay(alignment: .topLeading) {
+                        if !big && session.pinnedCount > 0 { pinBadge }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: big ? 0 : 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: big ? 0 : 14, style: .continuous)
+                        .stroke(Color.white.opacity(big ? 0 : 0.7), lineWidth: 1))
+                    .shadow(color: .black.opacity(big ? 0 : 0.3), radius: 8, y: 3)
+                    .position(x: pos.x + (big ? 0 : drag.width), y: pos.y + (big ? 0 : drag.height))
+                    .onTapGesture {
+                        if justPinned { justPinned = false; return }
+                        if !big { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { swapped = true } }
+                    }
+                    // 长按 0.4 秒＝钉住这一帧。要 simultaneous：小窗身上还挂着拖动（01 坑 1.4）
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in
+                        if !big { pinNow() }
+                    })
+                    .gesture(tileDrag(full: full, safe: safe), including: big ? .subviews : .all)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// 对调之后他那格缩成小窗：雨夜壁纸＋他的头像，点一下换回来
+    @ViewBuilder
+    private func hisMiniLayer(safe: EdgeInsets) -> some View {
+        if session.camera.isOn && swapped {
+            GeometryReader { geo in
+                let pos = tileCenter(full: geo.size, safe: safe)
+                ZStack {
+                    CallWallpaper()
+                    hisAvatar.scaleEffect(0.7)
+                }
+                .frame(width: Self.tileSize.width, height: Self.tileSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.white.opacity(0.7), lineWidth: 1))
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .position(x: pos.x + drag.width, y: pos.y + drag.height)
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { swapped = false }
+                }
+                .gesture(tileDrag(full: geo.size, safe: safe))
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// 小窗拖到哪儿，松手吸到最近的角
+    private func tileDrag(full: CGSize, safe: EdgeInsets) -> some Gesture {
+        DragGesture()
+            .onChanged { drag = $0.translation }
+            .onEnded { v in
+                let c = tileCenter(full: full, safe: safe)
+                let x = c.x + v.translation.width, y = c.y + v.translation.height
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    corner = x < full.width / 2
+                        ? (y < full.height / 2 ? .topLeading : .bottomLeading)
+                        : (y < full.height / 2 ? .topTrailing : .bottomTrailing)
+                    drag = .zero
+                }
+            }
+    }
+
+    /// 四个角：上面让开顶上那排键，下面让开按键和打字框
+    private func tileCenter(full: CGSize, safe: EdgeInsets) -> CGPoint {
+        let w = Self.tileSize.width, h = Self.tileSize.height
+        let left = 16 + w / 2, right = full.width - 16 - w / 2
+        let top = safe.top + 56 + h / 2
+        let bottom = full.height - safe.bottom - 240 - h / 2
+        switch corner {
+        case .topLeading:     return CGPoint(x: left, y: top)
+        case .topTrailing:    return CGPoint(x: right, y: top)
+        case .bottomLeading:  return CGPoint(x: left, y: bottom)
+        case .bottomTrailing: return CGPoint(x: right, y: bottom)
+        }
+    }
+
+    private var pinBadge: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "pin.fill").font(.system(size: 9, weight: .semibold))
+            Text("\(session.pinnedCount)").font(.system(size: 10.5, weight: .semibold))
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .background(Capsule().fill(CallSkin.accent))
+        .padding(6)
+    }
+
+    /// 钉住：轻震一下，小窗闪白 0.4 秒，角上出钉住张数
+    private func pinNow() {
+        guard session.pinFrame() else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        justPinned = true
+        pinFlash = true
+        withAnimation(.easeOut(duration: 0.4).delay(0.06)) { pinFlash = false }
+        // 松手那下没变成点按的话，别把她下一次点按也吃掉
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { justPinned = false }
+    }
+
+    /// 视频通话接通后先问（01 第 1 节：不自动开），选完就收起
+    private var cameraChoice: some View {
+        VStack(spacing: 10) {
+            Text("开镜头给他看吗")
+                .font(.system(size: 13))
+                .foregroundColor(CallSkin.onWallDim)
+            HStack(spacing: 10) {
+                choiceKey("不开", .off)
+                choiceKey("前置", .front)
+                choiceKey("后置", .back)
+            }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 18)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(CallSkin.glass))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(CallSkin.glassLine, lineWidth: 1))
+        .padding(.top, 8)
+    }
+
+    private func choiceKey(_ title: String, _ c: CallCameraChoice) -> some View {
+        Button { session.chooseCamera(c) } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(CallSkin.onWall)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+                .background(Capsule().fill(CallSkin.glass))
+                .overlay(Capsule().stroke(CallSkin.glassLine, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private static func decodeAvatar(_ dataURL: String) -> UIImage? {

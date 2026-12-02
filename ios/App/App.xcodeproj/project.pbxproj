@@ -97,6 +97,7 @@
 		C4CD19DA8E74F8992D7E1C30 /* SensorReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D12D98086598F349D1863F76 /* SensorReporter.swift */; };
 		CA110829000000000000C002 /* CallManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA110829000000000000C001 /* CallManager.swift */; };
 		CA110829000000000000C012 /* CallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA110829000000000000C011 /* CallView.swift */; };
+		CA1202672100000000000C02 /* CallCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1202672100000000000C01 /* CallCamera.swift */; };
 		F86F377DEB7B406E7D7A3E9C /* AlcoveAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0003258CF790522AD36EC318 /* AlcoveAPI.swift */; };
 		FC3B74A7638C75994A8D97B7 /* WebViewPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141B61BBC3ADE771BDF6329B /* WebViewPage.swift */; };
 		CA0000000000000000000021 /* AlcoveCapabilityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0000000000000000000011 /* AlcoveCapabilityWidget.swift */; };
@@ -231,6 +232,7 @@
 		D12D98086598F349D1863F76 /* SensorReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorReporter.swift; sourceTree = "<group>"; };
 		CA110829000000000000C001 /* CallManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallManager.swift; sourceTree = "<group>"; };
 		CA110829000000000000C011 /* CallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallView.swift; sourceTree = "<group>"; };
+		CA1202672100000000000C01 /* CallCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallCamera.swift; sourceTree = "<group>"; };
 		F2B572F65DE29D384C89D6A5 /* SplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashView.swift; sourceTree = "<group>"; };
 		F340C96B2615315FA0F9A88D /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		FC68EB0AF532CFC21C3344DD /* Pods-App.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-App.debug.xcconfig"; path = "Pods/Target Support Files/Pods-App/Pods-App.debug.xcconfig"; sourceTree = "<group>"; };
@@ -420,6 +422,7 @@
 				D12D98086598F349D1863F76 /* SensorReporter.swift */,
 				CA110829000000000000C001 /* CallManager.swift */,
 				CA110829000000000000C011 /* CallView.swift */,
+				CA1202672100000000000C01 /* CallCamera.swift */,
 				881453AC5C0212F4F3132131 /* Theme.swift */,
 				A43B1091CD75CBF8CFA6480F /* StickerSheet.swift */,
 				7C74573F468DECCBED204D37 /* VoiceRecorder.swift */,
@@ -673,6 +676,7 @@
 				C4CD19DA8E74F8992D7E1C30 /* SensorReporter.swift in Sources */,
 				CA110829000000000000C002 /* CallManager.swift in Sources */,
 				CA110829000000000000C012 /* CallView.swift in Sources */,
+				CA1202672100000000000C02 /* CallCamera.swift in Sources */,
 				35A0019BCC3823CD268EF0A5 /* Theme.swift in Sources */,
 				8290508D999D2D95288C4322 /* StickerSheet.swift in Sources */,
 				6ECECFA96ACA1E7FCB6EC4C9 /* VoiceRecorder.swift in Sources */,

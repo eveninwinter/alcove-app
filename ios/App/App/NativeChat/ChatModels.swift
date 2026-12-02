@@ -469,6 +469,8 @@ struct CallTurn: Identifiable, Equatable {
     let audioURL: String?
     /// 0912：他在电话里用 <译>…</译> 写的中文，后端存在 call_turns.extra 的 zh 里；通话页大字底下的小字
     var zh: String = ""
+    /// 1202 #6721 视频通话：他这句末尾写了 ⟪看一眼⟫，app 念完这句再拍一下送回去
+    var peek: Bool = false
 
     var isMine: Bool { role == "user" }
 
@@ -491,9 +493,11 @@ struct CallTurn: Identifiable, Equatable {
         self.audioURL = (u?.isEmpty ?? true) ? nil : u
         // extra 是一段 JSON 字符串；他写了中文翻译就在 zh 里
         if let raw = json["extra"] as? String, let data = raw.data(using: .utf8),
-           let ex = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let z = ex["zh"] as? String {
-            self.zh = z.trimmingCharacters(in: .whitespacesAndNewlines)
+           let ex = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let z = ex["zh"] as? String {
+                self.zh = z.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            self.peek = ex["peek"] as? Bool ?? false
         }
     }
 }
