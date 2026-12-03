@@ -212,20 +212,26 @@ enum AlcoveLiveActivityController {
     private static func watch(_ activity: Activity<AlcoveLabAttributes>, started: Date? = nil) {
         guard !watched.contains(activity.id) else { return }
         watched.insert(activity.id)
-        let started = started ?? activity.content.state.startedAt
+        // 1203 #6768：两个监听都在后台线程跑，开始时间也在那边读（读 content 是同步等系统的）
         // 1014：每块岛的推送号码交给服务器，app 被划掉以后服务器照样能刷它
-        Task {
+        Task.detached(priority: .utility) {
+            let started = started ?? activity.content.state.startedAt
             for await token in activity.pushTokenUpdates {
                 RemotePush.register(kind: "liveactivity", token: token,
                                     extra: ["activity_id": activity.id,
                                             "started_at": started.timeIntervalSince1970])
             }
         }
-        Task {
+        Task.detached(priority: .utility) {
+            let started = started ?? activity.content.state.startedAt
+            let id = activity.id
             for await state in activity.activityStateUpdates {
                 let age = Int(Date().timeIntervalSince(started))
-                report("state", ["id": String(activity.id.prefix(8)), "state": "\(state)", "age_s": age])
-                if state == .ended || state == .dismissed { watched.remove(activity.id); break }
+                await report("state", ["id": String(id.prefix(8)), "state": "\(state)", "age_s": age])
+                if state == .ended || state == .dismissed {
+                    await MainActor.run { _ = watched.remove(id) }
+                    break
+                }
             }
         }
     }
@@ -317,6 +323,14 @@ enum AlcoveLiveActivityController {
         await Task.detached(priority: .utility) { ActivityAuthorizationInfo().areActivitiesEnabled }.value
     }
 
+    /// 1203 #6768 崩溃记录 App-2026-12-03-163340（第三回 0x8BADF00D）：后台被拉起来 6 秒就要关，
+    /// 主线程卡在 ActivityKit 的同步等里，同一刻系统的 pushTokenClientQueue 正往回送号码、攥着 ActivityKit 里的锁，两边互等。
+    /// 1105、1114 只挪走了数岛和问权限；读 content、update、end、request、号码/状态监听、启动就挂的远程开岛监听还在主线程上。
+    /// 这回全挪：碰 ActivityKit 的一律包进 offMain，或者本身就是 Task.detached。
+    nonisolated private static func offMain<T: Sendable>(_ work: @escaping @Sendable () async -> T) async -> T {
+        await Task.detached(priority: .utility) { await work() }.value
+    }
+
     static func start() async -> String {
         guard await activitiesEnabled() else {
             return "系统未允许实时活动，请在 iPhone 设置中开启。"
@@ -332,15 +346,17 @@ enum AlcoveLiveActivityController {
         )
         let existing = await liveActivities()
         if !existing.isEmpty {
-            for activity in existing {   // 0922：全写，别只写 first
-                await activity.update(ActivityContent(state: state, staleDate: nil))
+            await offMain {
+                for activity in existing {   // 0922：全写，别只写 first
+                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                }
             }
             ensurePulseUpdates()
             return "灵动岛已开启。"
         }
 
         do {
-            _ = try requestIsland(
+            _ = try await requestIsland(
                 attributes: AlcoveLabAttributes(
                     name: UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟"
                 ),
@@ -376,10 +392,12 @@ enum AlcoveLiveActivityController {
         let existing = await liveActivities()
         if !existing.isEmpty {
             let bpm = await currentBPM()
-            for activity in existing where bpm > 0 {   // 0922：回前台每块都刷一遍
-                var state = activity.content.state
-                state.bpm = bpm
-                await activity.update(ActivityContent(state: state, staleDate: nil))
+            await offMain {
+                for activity in existing where bpm > 0 {   // 0922：回前台每块都刷一遍
+                    var state = activity.content.state
+                    state.bpm = bpm
+                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                }
             }
             ensurePulseUpdates()
         } else {
@@ -438,14 +456,16 @@ enum AlcoveLiveActivityController {
         )
         let existing = await liveActivities()
         if !existing.isEmpty {
-            for activity in existing {   // 0922：全写，别只写 first
-                await activity.update(ActivityContent(state: state, staleDate: nil))
+            await offMain {
+                for activity in existing {   // 0922：全写，别只写 first
+                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                }
             }
             ensurePulseUpdates()
             return
         }
         guard await activitiesEnabled() else { return }
-        _ = try? requestIsland(
+        _ = try? await requestIsland(
             attributes: AlcoveLabAttributes(name: UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟"),
             content: ActivityContent(state: state, staleDate: nil)
         )
@@ -453,15 +473,18 @@ enum AlcoveLiveActivityController {
     }
 
     /// 1014：先要带推送号码的岛；没有推送权限的签名（自签的旧包）会被拒，退回不带号码的老样子
+    /// 1203：request 也是同步等系统的，在后台线程开
     @discardableResult
-    private static func requestIsland(attributes: AlcoveLabAttributes,
-                                      content: ActivityContent<AlcoveLabAttributes.ContentState>) throws -> Activity<AlcoveLabAttributes> {
-        do {
-            return try Activity.request(attributes: attributes, content: content, pushType: .token)
-        } catch {
-            report("request_token_failed", ["error": error.localizedDescription])
-            return try Activity.request(attributes: attributes, content: content, pushType: nil)
-        }
+    nonisolated private static func requestIsland(attributes: AlcoveLabAttributes,
+                                                  content: ActivityContent<AlcoveLabAttributes.ContentState>) async throws -> Activity<AlcoveLabAttributes> {
+        try await Task.detached(priority: .utility) {
+            do {
+                return try Activity.request(attributes: attributes, content: content, pushType: .token)
+            } catch {
+                await report("request_token_failed", ["error": error.localizedDescription])
+                return try Activity.request(attributes: attributes, content: content, pushType: nil)
+            }
+        }.value
     }
 
     /// 1014：「远程开岛」的号码。岛被系统收掉（8 小时到点、被清）以后，服务器用它把岛重新拉起来
@@ -469,15 +492,18 @@ enum AlcoveLiveActivityController {
     static func observePushToStart() {
         guard !pushToStartWatching else { return }
         pushToStartWatching = true
-        Task {
+        // 1203 #6768：这两个监听是 App 一启动（包括后台被拉起）就挂的，原来跟着 @MainActor 跑在主线程上，
+        // 这次闪退就是它们跟系统送号码的线程互等。挪到后台线程；挂观察者那一下才回主线程。
+        Task.detached(priority: .utility) {
             for await token in Activity<AlcoveLabAttributes>.pushToStartTokenUpdates {
                 RemotePush.register(kind: "la_start", token: token)
             }
         }
         // 远程拉起来的岛也要挂观察者、交号码
-        Task {
+        Task.detached(priority: .utility) {
             for await activity in Activity<AlcoveLabAttributes>.activityUpdates {
-                watch(activity)
+                let started = activity.content.state.startedAt
+                await watch(activity, started: started)
             }
         }
     }
@@ -489,8 +515,11 @@ enum AlcoveLiveActivityController {
         retryTask = nil
         pulseTask?.cancel()
         pulseTask = nil
-        for activity in await liveActivities() {
-            await activity.end(nil, dismissalPolicy: .immediate)
+        let all = await liveActivities()
+        await offMain {
+            for activity in all {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
         }
     }
 }

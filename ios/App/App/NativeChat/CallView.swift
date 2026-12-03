@@ -502,10 +502,6 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
     private var activityStart = Date()
 
     private func startActivity() {
-        // 上一通没收干净的（闪退之类）先清掉，别挂两条
-        for a in Activity<CallActivityAttributes>.activities {
-            Task { await a.end(nil, dismissalPolicy: .immediate) }
-        }
         activityStart = Date()
         CallActivityBridge.toggleSpeaker = { [weak self] in
             Task { @MainActor in self?.toggleSpeaker() }
@@ -513,25 +509,38 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         CallActivityBridge.askMessage = {
             AlcoveNotify.shared.callMessagePrompt()
         }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let attrs = CallActivityAttributes(name: "陈璟", avatarJPEG: Self.tinyAvatar())
         let state = CallActivityAttributes.ContentState(startedAt: activityStart, speakerOn: speakerOn)
-        activity = try? Activity.request(attributes: attrs,
-                                         content: ActivityContent(state: state, staleDate: nil),
-                                         pushType: nil)
+        // 1203 #6768：数旧条、问权限、request 都是同步等系统的，来电时 App 可能正在后台，
+        // 放主线程上会跟灵动岛那边一样被看门狗杀（见 AlcoveLiveActivityController.offMain）。挪到后台线程。
+        Task.detached(priority: .userInitiated) { [weak self] in
+            // 上一通没收干净的（闪退之类）先清掉，别挂两条
+            for a in Activity<CallActivityAttributes>.activities {
+                await a.end(nil, dismissalPolicy: .immediate)
+            }
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            guard let made = try? Activity.request(attributes: attrs,
+                                                   content: ActivityContent(state: state, staleDate: nil),
+                                                   pushType: nil) else { return }
+            await MainActor.run {
+                // 开出来之前电话已经挂了：这条别留着
+                if let self, !self.closed { self.activity = made }
+                else { Task.detached { await made.end(nil, dismissalPolicy: .immediate) } }
+            }
+        }
     }
 
     private func updateActivity() {
         guard let activity else { return }
         let state = CallActivityAttributes.ContentState(startedAt: activityStart, speakerOn: speakerOn)
-        Task { await activity.update(ActivityContent(state: state, staleDate: nil)) }
+        Task.detached(priority: .userInitiated) { await activity.update(ActivityContent(state: state, staleDate: nil)) }
     }
 
     private func endActivity() {
         CallActivityBridge.toggleSpeaker = nil
         CallActivityBridge.askMessage = nil
         if let a = activity {
-            Task { await a.end(nil, dismissalPolicy: .immediate) }
+            Task.detached(priority: .userInitiated) { await a.end(nil, dismissalPolicy: .immediate) }
         }
         activity = nil
     }
