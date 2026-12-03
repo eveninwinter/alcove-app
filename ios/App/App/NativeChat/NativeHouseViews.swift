@@ -952,6 +952,7 @@ private struct NativeSettingsView: View {
     @AppStorage("houseInterfaceAppearance") private var houseAppearance = "dark"
     @AppStorage("assistantName") private var assistantName = "陈璟"
     @AppStorage("showClawdPet") private var showClawdPet = true   // 1009 聊天页小螃蟹开关
+    @AppStorage("thShowUserAvatar") private var thShowUserAvatar = true   // 1203 她：每轮第一条上面她的头像要不要
     // 1016 #3998–3999 互相改备注：她给他的（这里改，改完聊天页马上出一行、马上告诉他）／他给她的（只看）
     @State private var nickHim = ""
     @State private var nickHimSaved = ""
@@ -1633,6 +1634,15 @@ private struct NativeSettingsView: View {
                     ChatFontPicker(theme: theme)
                     Divider().opacity(0.25)
                     BubbleAppearanceSettingsView(part: .text)
+                } }
+                // 1203 她：「外观设置那一面加一个选项是否显示头像」——Sanctus / 糖玻璃每轮第一条气泡上面、时间旁边她的头像
+                if page == .appearance && (themeFamily == "treehouse" || themeFamily == "sugar") { section("头像") {
+                    Toggle("每轮第一条旁边显示我的头像", isOn: $thShowUserAvatar)
+                        .font(.system(size: 14))
+                        .tint(theme.fyAccent)
+                    Text("关掉以后那一行只剩时间，时间位置不变")
+                        .font(.system(size: 10.5)).foregroundColor(theme.textLight)
+                        .fixedSize(horizontal: false, vertical: true)
                 } }
                 // 1009 她：「设置里加一个是否显示这个小螃蟹的选项」——聊天页右下角那只像素小螃蟹，哪个主题都管
                 if page == .appearance { section("小螃蟹") {

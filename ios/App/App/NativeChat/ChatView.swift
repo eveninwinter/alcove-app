@@ -4820,6 +4820,7 @@ struct MessageRow: View {
     @AppStorage(BubbleTextWeight.key) private var bubbleTextWeight = "regular"   // 1129 #6481 气泡字粗细
     @AppStorage(MessagesPalette.stampKey) private var paletteStamp = 0.0   // 1011 #3661 思绪框颜色在调色盘里一改就重画
     @AppStorage(KakaoPackStore.showAvatarKey) private var kakaoShowAvatar = true   // 0924 她要的：Kakao 下他的消息带不带头像
+    @AppStorage("thShowUserAvatar") private var thShowUserAvatar = true   // 1203 她：外观页「每轮第一条旁边显示我的头像」
     @State private var openedToolDetail: ActivityItem? = nil
     @State private var showRecall = false
     @State private var thMindOpen = false   // 1010 树屋那排字里的 mind（原生思考）
@@ -5053,10 +5054,15 @@ struct MessageRow: View {
                     // 时间高度不变、只往里让出头像的位置；轮与轮之间的距离从头像顶上算（头像占排版高度）。
                     // 时间离气泡还是 rowPartGap（4 + 3），头像右边贴着气泡右边
                     // 1128 #6355 她：头像底边跟时间那行字的底边齐平（对字的基线，不对字框底，框底还带着下沿和 4 点留白）
+                    // 1203 她：「头像往下一丢丢，跟时间戳对齐看着还是有点空，只移一点点」——只挪画的位置（往下 3），排版不动，气泡不跟着下去；
+                    // 外观页能关掉头像（thShowUserAvatar），关了这一行只剩时间
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
                         thRoundStampText.padding(.bottom, rowPartGap - 3)
-                        TreehouseUserAvatar()
-                            .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+                        if thShowUserAvatar {
+                            TreehouseUserAvatar()
+                                .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+                                .offset(y: 3)
+                        }
                     }
                     .padding(.bottom, 3)
                 }
