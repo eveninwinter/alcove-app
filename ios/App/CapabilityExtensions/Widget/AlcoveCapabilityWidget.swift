@@ -295,7 +295,7 @@ private struct AlcoveLabLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlcoveLabAttributes.self) { context in
             // 1015 锁屏那一条：跟展开的岛同一张卡（白天白、黑夜深炭灰）
-            LiveBanner(message: context.state.message, dark: context.state.dark ?? false, alpha: context.state.alpha ?? 0.6)
+            LiveBanner(message: context.state.message, alpha: context.state.alpha ?? 0.6)
         } dynamicIsland: { context in
             // 1015 #3824–3834 她：灵动岛换成她给的吊坠图（狼＋兔子，/root/workroom/mock/island/locket.png 抠的）。
             // 收起：岛照旧黑，左边只放吊坠（1015 去掉了白胶囊、放大到 26），右边心率用聊天页顶栏那个 Cormorant 数字；
@@ -394,12 +394,14 @@ private struct IslandCard: View {
 /// 卡片底色半透明，透明度她在系统联动页自己拖，可以拖到完全透明。陈璟写 island() 那句最多 20 个字，后台把关
 private struct LiveBanner: View {
     let message: String
-    /// 只认全屋按钮（App 写进 ContentState），不看系统深浅
-    let dark: Bool
     let alpha: Double
+    /// 1203 #6789/#6794 她：只有这张卡跟手机系统的深色模式走。原来让 App 在后台读手机深浅、写进 ContentState.dark 再推过来，
+    /// 她手机开着深色，卡片还是白底黑字（服务器记的是深色，App 后台那一下读成了浅色写回去）。改成卡片自己看系统，不经过 App 和服务器
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 2) {
+        let dark = scheme == .dark
+        return VStack(spacing: 2) {
             Image("WolfRabbit")
                 .resizable()
                 .interpolation(.high)
