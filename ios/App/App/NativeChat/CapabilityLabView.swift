@@ -381,6 +381,20 @@ enum AlcoveLiveActivityController {
         }
     }
 
+    /// 1203 #6798：App 退到后台的那一下——后面多半没机会再写了，卡上要是“正在…”这种临时状态，先换回他写的那句（没有就“等待任务”）
+    static func settle() async {
+        let msg = await idleMessage()
+        let all = await liveActivities()
+        await offMain {
+            for activity in all where activity.content.state.message.hasPrefix("正在") {
+                var state = activity.content.state
+                state.message = msg
+                state.idle = msg
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+    }
+
     /// 1203 #6786：陈璟写 island() 留在锁屏上的那句（没过期才有）。App 自己刷卡片时拿它代替“等待任务”，
     /// 不然聊天一轮询就被盖回去。20 秒内用缓存，问不到就还是“等待任务”
     private static var lineCache: (line: String, at: Date)?
@@ -415,7 +429,7 @@ enum AlcoveLiveActivityController {
 
         let state = AlcoveLabAttributes.ContentState(
             message: await idleMessage(), startedAt: .now, bpm: await currentBPM(), dark: systemDark,
-            alpha: cardAlpha
+            alpha: cardAlpha, idle: await idleMessage()
         )
         let existing = await liveActivities()
         if !existing.isEmpty {
@@ -528,13 +542,15 @@ enum AlcoveLiveActivityController {
 
         let state = AlcoveLabAttributes.ContentState(
             message: message, startedAt: .now, bpm: await currentBPM(), dark: systemDark,
-            alpha: cardAlpha
+            alpha: cardAlpha, idle: await idleMessage()
         )
+        // 1203 #6798：“正在…”只挂一分半，App 被挂起没人改回来时卡片自己退回 idle 那句
+        let stale = Date().addingTimeInterval(90)
         let existing = await liveActivities()
         if !existing.isEmpty {
             await offMain {
                 for activity in existing {   // 0922：全写，别只写 first
-                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                    await activity.update(ActivityContent(state: state, staleDate: stale))
                 }
             }
             ensurePulseUpdates()

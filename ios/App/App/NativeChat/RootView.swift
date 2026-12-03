@@ -276,6 +276,7 @@ struct RootView: View {
             }
             else {
                 AlcoveLiveActivityController.report("background", ["phase": "\(phase)"])   // 0922 灵动岛日志
+                Task { await AlcoveLiveActivityController.settle() }   // 1203 #6798 锁屏别卡在“正在思考…”
                 SensorReporter.shared.appBackground()
                 AlcoveNotify.shared.chatVisible = false
                 // 0829 锁屏保活：进后台瞬间起无声音频，轮询不断，来电和横幅照收

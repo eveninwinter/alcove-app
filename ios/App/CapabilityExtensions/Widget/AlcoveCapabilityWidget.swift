@@ -295,7 +295,8 @@ private struct AlcoveLabLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlcoveLabAttributes.self) { context in
             // 1015 锁屏那一条：跟展开的岛同一张卡（白天白、黑夜深炭灰）
-            LiveBanner(message: context.state.message, alpha: context.state.alpha ?? 0.6)
+            LiveBanner(message: context.isStale ? (context.state.idle ?? context.state.message) : context.state.message,
+                       alpha: context.state.alpha ?? 0.6)
         } dynamicIsland: { context in
             // 1015 #3824–3834 她：灵动岛换成她给的吊坠图（狼＋兔子，/root/workroom/mock/island/locket.png 抠的）。
             // 收起：岛照旧黑，左边只放吊坠（1015 去掉了白胶囊、放大到 26），右边心率用聊天页顶栏那个 Cormorant 数字；
