@@ -979,6 +979,8 @@ private struct NativeSettingsView: View {
     @State private var codexThreadConnected = false
     @State private var servicesLoading = false
     @State private var showSystemFeatures = false
+    /// 1203 #6790 她：「外观你能不能放一起」——锁屏卡片透明度从系统联动挪到外观页（0 全透～1 实心，存的是不透明度）
+    @AppStorage("liveActivityAlpha") private var lockCardAlpha = 0.6
     @State private var showQuietRoom = false
     @State private var replyLength = 240.0
     @State private var replyLengthLoaded = false
@@ -1696,6 +1698,28 @@ private struct NativeSettingsView: View {
                         sugarHueRow("头像框", key: SugarHue.frameKey, current: sugarFrameHue, frame: true)
                         sugarDepthRow(key: SugarHue.frameDepthKey, value: sugarFrameDepth)
                     }
+                } }
+                // 1203 #6789–6790 她：锁屏那张卡跟手机系统的深色模式走（只有它，App 里面还是跟上面的全屋按钮）；透明度放外观这儿
+                if page == .appearance { section("锁屏卡片") {
+                    HStack(spacing: 9) {
+                        Text("透明度").font(.system(size: 13))
+                        Text("实心").font(.system(size: 10)).foregroundColor(theme.textDim)
+                        Slider(value: Binding(get: { 1 - lockCardAlpha }, set: { lockCardAlpha = 1 - $0 }),
+                               in: 0...1,
+                               onEditingChanged: { editing in
+                                   if !editing {
+                                       let a = lockCardAlpha
+                                       Task { await AlcoveLiveActivityController.setAlpha(a) }
+                                   }
+                               })
+                        Text("全透").font(.system(size: 10)).foregroundColor(theme.textDim)
+                        Text("\(Int(((1 - lockCardAlpha) * 100).rounded()))%")
+                            .font(.system(size: 11)).foregroundColor(theme.textLight).monospacedDigit()
+                            .frame(width: 34, alignment: .trailing)
+                    }
+                    Text("锁屏上那张卡片跟手机的深色模式走：手机深色是黑卡白字，浅色是白卡黑字")
+                        .font(.system(size: 10.5)).foregroundColor(theme.textLight)
+                        .fixedSize(horizontal: false, vertical: true)
                 } }
                 if page == .services { section("服务") {
                     serviceCard(

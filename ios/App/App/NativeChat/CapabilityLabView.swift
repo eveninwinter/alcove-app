@@ -6,8 +6,6 @@ import ActivityKit
 struct SystemFeaturesView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("liveActivityEnabled") private var liveActivityEnabled = true
-    /// 1203 #6777 锁屏卡片的不透明度（0 全透～1 实心）；滑条上显示成“透明度”，往右越透，能拖到完全透明
-    @AppStorage("liveActivityAlpha") private var liveActivityAlpha = 0.6
     @State private var liveActivityStatus: String?
     @ObservedObject private var screenShare = ScreenShareCoordinator.shared
 
@@ -27,23 +25,6 @@ struct SystemFeaturesView: View {
                                 liveActivityStatus = "灵动岛已关闭。"
                             }
                         }
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("锁屏卡片透明度")
-                            Spacer()
-                            Text("\(Int(((1 - liveActivityAlpha) * 100).rounded()))%")
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        Slider(value: Binding(get: { 1 - liveActivityAlpha }, set: { liveActivityAlpha = 1 - $0 }),
-                               in: 0...1,
-                               onEditingChanged: { editing in
-                                   if !editing {
-                                       let a = liveActivityAlpha
-                                       Task { await AlcoveLiveActivityController.setAlpha(a) }
-                                   }
-                               })
                     }
                     Text("聊天时把“正在思考、读文件、修改代码”等状态同步到灵动岛；关闭后会立即结束现有活动。")
                         .font(.caption)
@@ -308,7 +289,7 @@ enum AlcoveLiveActivityController {
                 }
                 tick += 1
                 // 1125 全屋按钮切了白天/黑夜：锁屏条几秒内跟着换，也告诉服务器（它推的岛也带上）
-                let dark = AlcoveAppearance.isDark
+                let dark = await MainActor.run { systemDark }   // 1203：跟手机系统，不跟全屋按钮
                 let alpha = cardAlpha
                 if activities.contains(where: { $0.content.state.dark != dark }) {
                     RemotePush.setIslandDark(dark)
@@ -348,6 +329,24 @@ enum AlcoveLiveActivityController {
     }
 
     /// 1203 #6777：锁屏卡片不透明度（0 全透～1 实心），她在系统联动页拖。每次写岛都带上
+    /// 1203 #6789 她：「要跟系统走啊 只有这张卡跟系统走」——锁屏卡片跟手机的深色模式，不跟全屋按钮。
+    /// App 的窗口被全屋按钮盖过深浅（RootView overrideUserInterfaceStyle），要看场景自己的，那是系统给的
+    static var systemDark: Bool {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        return (scene?.traitCollection.userInterfaceStyle ?? .light) == .dark
+    }
+
+    /// 手机切深色/浅色时场景会收到通知，马上把锁屏卡片换过来（App 在后台被系统叫起来拍快照时也会收到）
+    private static var watchingSystem = false
+    static func watchSystemAppearance() {
+        guard !watchingSystem,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        watchingSystem = true
+        scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (_: UIWindowScene, _: UITraitCollection) in
+            Task { await AlcoveLiveActivityController.refreshLook() }
+        }
+    }
+
     nonisolated static var cardAlpha: Double {
         UserDefaults.standard.object(forKey: "liveActivityAlpha") as? Double ?? 0.6
     }
@@ -366,10 +365,10 @@ enum AlcoveLiveActivityController {
         }
     }
 
-    /// 1203 #6787 她：「切换深色它没变化啊」——全屋白天/黑夜按钮按下去，锁屏卡片原来只靠心跳循环四秒一看，
-    /// App 一退后台、一锁屏循环就停，卡片还是旧的。现在按钮一按就直接把所有岛的深浅（顺带透明度）改掉，也报给服务器
+    /// 1203 #6787 她：「切换深色它没变化啊」——原来只靠心跳循环四秒一看，App 一退后台循环就停。
+    /// #6789 起深浅跟手机系统：手机一切深浅（watchSystemAppearance）就直接把所有岛的深浅（顺带透明度）改掉，也报给服务器
     static func refreshLook() async {
-        let dark = AlcoveAppearance.isDark, alpha = cardAlpha
+        let dark = systemDark, alpha = cardAlpha
         RemotePush.setIslandDark(dark)
         let all = await liveActivities()
         await offMain {
@@ -408,13 +407,14 @@ enum AlcoveLiveActivityController {
             return "系统未允许实时活动，请在 iPhone 设置中开启。"
         }
         RemotePush.setIslandEnabled(true)
-        RemotePush.setIslandDark(AlcoveAppearance.isDark)
+        RemotePush.setIslandDark(systemDark)
+        watchSystemAppearance()
         guard !starting else { return "灵动岛正在刷新。" }
         starting = true
         defer { starting = false }
 
         let state = AlcoveLabAttributes.ContentState(
-            message: await idleMessage(), startedAt: .now, bpm: await currentBPM(), dark: AlcoveAppearance.isDark,
+            message: await idleMessage(), startedAt: .now, bpm: await currentBPM(), dark: systemDark,
             alpha: cardAlpha
         )
         let existing = await liveActivities()
@@ -457,6 +457,7 @@ enum AlcoveLiveActivityController {
     }
 
     static func ensureRunning() async {
+        watchSystemAppearance()
         guard UserDefaults.standard.object(forKey: "liveActivityEnabled") == nil
                 || UserDefaults.standard.bool(forKey: "liveActivityEnabled") else { return }
         guard await activitiesEnabled() else { return }
@@ -526,7 +527,7 @@ enum AlcoveLiveActivityController {
         }
 
         let state = AlcoveLabAttributes.ContentState(
-            message: message, startedAt: .now, bpm: await currentBPM(), dark: AlcoveAppearance.isDark,
+            message: message, startedAt: .now, bpm: await currentBPM(), dark: systemDark,
             alpha: cardAlpha
         )
         let existing = await liveActivities()
