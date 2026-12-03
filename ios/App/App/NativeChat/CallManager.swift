@@ -420,6 +420,11 @@ enum RemotePush {
     static func setIslandDark(_ dark: Bool) {
         Task { _ = try? await NativeHouseAPI.object("/push/pref", method: "POST", body: ["la_dark": dark]) }
     }
+
+    /// 1203 #6777 锁屏卡片透明度：服务器推岛时照这个带 alpha
+    static func setIslandAlpha(_ alpha: Double) {
+        Task { _ = try? await NativeHouseAPI.object("/push/pref", method: "POST", body: ["la_alpha": alpha]) }
+    }
 }
 
 final class VoipPush: NSObject, PKPushRegistryDelegate {

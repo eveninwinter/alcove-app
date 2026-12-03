@@ -295,7 +295,7 @@ private struct AlcoveLabLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlcoveLabAttributes.self) { context in
             // 1015 锁屏那一条：跟展开的岛同一张卡（白天白、黑夜深炭灰）
-            LiveBanner(message: context.state.message, bpm: context.state.bpm, dark: context.state.dark ?? false)
+            LiveBanner(message: context.state.message, dark: context.state.dark ?? false, alpha: context.state.alpha ?? 0.6)
         } dynamicIsland: { context in
             // 1015 #3824–3834 她：灵动岛换成她给的吊坠图（狼＋兔子，/root/workroom/mock/island/locket.png 抠的）。
             // 收起：岛照旧黑，左边只放吊坠（1015 去掉了白胶囊、放大到 26），右边心率用聊天页顶栏那个 Cormorant 数字；
@@ -388,18 +388,38 @@ private struct IslandCard: View {
     }
 }
 
+/// 锁屏那张卡（1203 #6772–6786 她定的）：中间是狼和兔子围同一条围巾那张画（若若的小动物，/root/workroom/lockcard/ruoruo/），
+/// 底下一行字，15 号，白卡纯黑、黑卡纯白（她：不要浅灰完全看不清）；字体不换（中文实际是苹方）。
+/// 吊坠、still here、ONLINE、心跳都拿掉了（灵动岛展开那块不动，还是 IslandCard）。
+/// 卡片底色半透明，透明度她在系统联动页自己拖，可以拖到完全透明。陈璟写 island() 那句最多 20 个字，后台把关
 private struct LiveBanner: View {
     let message: String
-    let bpm: Int
     /// 只认全屋按钮（App 写进 ContentState），不看系统深浅
     let dark: Bool
+    let alpha: Double
 
     var body: some View {
-        IslandCard(message: message, bpm: bpm, dark: dark)
-            .padding(.top, 16)
-            .background(SPal(dark: dark).card)
-            .activityBackgroundTint(SPal(dark: dark).card)
-            .activitySystemActionForegroundColor(SPal(dark: dark).ink)
+        VStack(spacing: 2) {
+            Image("WolfRabbit")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(maxWidth: 318)
+                .accessibilityHidden(true)
+            if !message.isEmpty {
+                Text(message)
+                    .font(.system(size: 15, design: .serif))
+                    .foregroundStyle(dark ? Color.white : Color.black)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity)
+        .activityBackgroundTint(SPal(dark: dark).card.opacity(max(0, min(1, alpha))))
+        .activitySystemActionForegroundColor(dark ? .white : .black)
     }
 }
 

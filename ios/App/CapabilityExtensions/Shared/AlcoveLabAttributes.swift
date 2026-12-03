@@ -10,6 +10,8 @@ struct AlcoveLabAttributes: ActivityAttributes {
         /// 1125 她：「为啥是黑的 我没开深色模式」——锁屏条原来跟系统给的深浅，锁屏壁纸一暗系统就报黑夜。
         /// 改成跟全屋白天/黑夜按钮：App 和服务器每次写岛都带上；老推送没这个字段就按白天
         var dark: Bool? = nil
+        /// 1203 #6777 她：锁屏卡片透明度自己拖，0 全透～1 实心，不留底。App 和服务器每次写岛都带上；老推送没有就按 0.6
+        var alpha: Double? = nil
     }
 
     var name: String

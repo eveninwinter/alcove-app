@@ -6,6 +6,8 @@ import ActivityKit
 struct SystemFeaturesView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("liveActivityEnabled") private var liveActivityEnabled = true
+    /// 1203 #6777 锁屏卡片的不透明度（0 全透～1 实心）；滑条上显示成“透明度”，往右越透，能拖到完全透明
+    @AppStorage("liveActivityAlpha") private var liveActivityAlpha = 0.6
     @State private var liveActivityStatus: String?
     @ObservedObject private var screenShare = ScreenShareCoordinator.shared
 
@@ -25,6 +27,23 @@ struct SystemFeaturesView: View {
                                 liveActivityStatus = "灵动岛已关闭。"
                             }
                         }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("锁屏卡片透明度")
+                            Spacer()
+                            Text("\(Int(((1 - liveActivityAlpha) * 100).rounded()))%")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(value: Binding(get: { 1 - liveActivityAlpha }, set: { liveActivityAlpha = 1 - $0 }),
+                               in: 0...1,
+                               onEditingChanged: { editing in
+                                   if !editing {
+                                       let a = liveActivityAlpha
+                                       Task { await AlcoveLiveActivityController.setAlpha(a) }
+                                   }
+                               })
                     }
                     Text("聊天时把“正在思考、读文件、修改代码”等状态同步到灵动岛；关闭后会立即结束现有活动。")
                         .font(.caption)
@@ -290,11 +309,16 @@ enum AlcoveLiveActivityController {
                 tick += 1
                 // 1125 全屋按钮切了白天/黑夜：锁屏条几秒内跟着换，也告诉服务器（它推的岛也带上）
                 let dark = AlcoveAppearance.isDark
+                let alpha = cardAlpha
                 if activities.contains(where: { $0.content.state.dark != dark }) {
                     RemotePush.setIslandDark(dark)
-                    for activity in activities where activity.content.state.dark != dark {
+                }
+                // 1203：透明度对不上（服务器推的老岛、别处改了）也在这儿补齐
+                if activities.contains(where: { $0.content.state.dark != dark || $0.content.state.alpha != alpha }) {
+                    for activity in activities where activity.content.state.dark != dark || activity.content.state.alpha != alpha {
                         var state = activity.content.state
                         state.dark = dark
+                        state.alpha = alpha
                         if bpm > 0 { state.bpm = bpm }
                         await activity.update(ActivityContent(state: state, staleDate: nil))
                     }
@@ -323,6 +347,38 @@ enum AlcoveLiveActivityController {
         await Task.detached(priority: .utility) { ActivityAuthorizationInfo().areActivitiesEnabled }.value
     }
 
+    /// 1203 #6777：锁屏卡片不透明度（0 全透～1 实心），她在系统联动页拖。每次写岛都带上
+    nonisolated static var cardAlpha: Double {
+        UserDefaults.standard.object(forKey: "liveActivityAlpha") as? Double ?? 0.6
+    }
+
+    /// 滑条松手：存下来、告诉服务器（它推的岛也带上）、手上所有岛马上换
+    static func setAlpha(_ alpha: Double) async {
+        UserDefaults.standard.set(alpha, forKey: "liveActivityAlpha")
+        RemotePush.setIslandAlpha(alpha)
+        let all = await liveActivities()
+        await offMain {
+            for activity in all {
+                var state = activity.content.state
+                state.alpha = alpha
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+    }
+
+    /// 1203 #6786：陈璟写 island() 留在锁屏上的那句（没过期才有）。App 自己刷卡片时拿它代替“等待任务”，
+    /// 不然聊天一轮询就被盖回去。20 秒内用缓存，问不到就还是“等待任务”
+    private static var lineCache: (line: String, at: Date)?
+    static func idleMessage() async -> String {
+        if let c = lineCache, Date().timeIntervalSince(c.at) < 20 {
+            return c.line.isEmpty ? "等待任务" : c.line
+        }
+        let raw = try? await AlcoveAPI.getRaw("/island/line")
+        let line = (raw?["line"] as? String) ?? ""
+        lineCache = (line, Date())
+        return line.isEmpty ? "等待任务" : line
+    }
+
     /// 1203 #6768 崩溃记录 App-2026-12-03-163340（第三回 0x8BADF00D）：后台被拉起来 6 秒就要关，
     /// 主线程卡在 ActivityKit 的同步等里，同一刻系统的 pushTokenClientQueue 正往回送号码、攥着 ActivityKit 里的锁，两边互等。
     /// 1105、1114 只挪走了数岛和问权限；读 content、update、end、request、号码/状态监听、启动就挂的远程开岛监听还在主线程上。
@@ -342,7 +398,8 @@ enum AlcoveLiveActivityController {
         defer { starting = false }
 
         let state = AlcoveLabAttributes.ContentState(
-            message: "等待任务", startedAt: .now, bpm: await currentBPM(), dark: AlcoveAppearance.isDark
+            message: await idleMessage(), startedAt: .now, bpm: await currentBPM(), dark: AlcoveAppearance.isDark,
+            alpha: cardAlpha
         )
         let existing = await liveActivities()
         if !existing.isEmpty {
@@ -396,6 +453,7 @@ enum AlcoveLiveActivityController {
                 for activity in existing where bpm > 0 {   // 0922：回前台每块都刷一遍
                     var state = activity.content.state
                     state.bpm = bpm
+                    state.alpha = cardAlpha
                     await activity.update(ActivityContent(state: state, staleDate: nil))
                 }
             }
@@ -452,7 +510,8 @@ enum AlcoveLiveActivityController {
         }
 
         let state = AlcoveLabAttributes.ContentState(
-            message: message, startedAt: .now, bpm: await currentBPM(), dark: AlcoveAppearance.isDark
+            message: message, startedAt: .now, bpm: await currentBPM(), dark: AlcoveAppearance.isDark,
+            alpha: cardAlpha
         )
         let existing = await liveActivities()
         if !existing.isEmpty {
