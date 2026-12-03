@@ -1717,7 +1717,7 @@ private struct NativeSettingsView: View {
                             .font(.system(size: 11)).foregroundColor(theme.textLight).monospacedDigit()
                             .frame(width: 34, alignment: .trailing)
                     }
-                    Text("锁屏上那张卡片跟手机的深色模式走：手机深色是黑卡白字，浅色是白卡黑字")
+                    Text("锁屏上那张卡片固定是黑夜：深色底、白字；最透也会剩苹果自己垫的一层玻璃")
                         .font(.system(size: 10.5)).foregroundColor(theme.textLight)
                         .fixedSize(horizontal: false, vertical: true)
                 } }

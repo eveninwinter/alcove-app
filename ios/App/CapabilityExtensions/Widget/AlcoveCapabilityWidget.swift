@@ -395,12 +395,11 @@ private struct IslandCard: View {
 private struct LiveBanner: View {
     let message: String
     let alpha: Double
-    /// 1203 #6789/#6794 她：只有这张卡跟手机系统的深色模式走。原来让 App 在后台读手机深浅、写进 ContentState.dark 再推过来，
-    /// 她手机开着深色，卡片还是白底黑字（服务器记的是深色，App 后台那一下读成了浅色写回去）。改成卡片自己看系统，不经过 App 和服务器
-    @Environment(\.colorScheme) private var scheme
-
+    /// 1203 #6794 她：「那你把卡片固定黑夜模式吧」——白天苹果自己垫的那层玻璃是发白的奶雾，调到全透也雾；
+    /// 黑夜那层又薄又暗。卡片固定黑夜：深炭灰底（透明度照她拖的）、纯白字，不再看手机深浅也不看全屋按钮。
+    /// （之前 #6789 跟系统、#6787 跟全屋按钮都试过，ContentState.dark 还在传，这里不用了）
     var body: some View {
-        let dark = scheme == .dark
+        let dark = true
         return VStack(spacing: 2) {
             Image("WolfRabbit")
                 .resizable()
