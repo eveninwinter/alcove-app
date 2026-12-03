@@ -366,6 +366,22 @@ enum AlcoveLiveActivityController {
         }
     }
 
+    /// 1203 #6787 她：「切换深色它没变化啊」——全屋白天/黑夜按钮按下去，锁屏卡片原来只靠心跳循环四秒一看，
+    /// App 一退后台、一锁屏循环就停，卡片还是旧的。现在按钮一按就直接把所有岛的深浅（顺带透明度）改掉，也报给服务器
+    static func refreshLook() async {
+        let dark = AlcoveAppearance.isDark, alpha = cardAlpha
+        RemotePush.setIslandDark(dark)
+        let all = await liveActivities()
+        await offMain {
+            for activity in all {
+                var state = activity.content.state
+                state.dark = dark
+                state.alpha = alpha
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+    }
+
     /// 1203 #6786：陈璟写 island() 留在锁屏上的那句（没过期才有）。App 自己刷卡片时拿它代替“等待任务”，
     /// 不然聊天一轮询就被盖回去。20 秒内用缓存，问不到就还是“等待任务”
     private static var lineCache: (line: String, at: Date)?
