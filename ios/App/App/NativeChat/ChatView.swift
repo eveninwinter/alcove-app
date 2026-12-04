@@ -4821,6 +4821,7 @@ struct MessageRow: View {
     @AppStorage(MessagesPalette.stampKey) private var paletteStamp = 0.0   // 1011 #3661 思绪框颜色在调色盘里一改就重画
     @AppStorage(KakaoPackStore.showAvatarKey) private var kakaoShowAvatar = true   // 0924 她要的：Kakao 下他的消息带不带头像
     @AppStorage("thShowUserAvatar") private var thShowUserAvatar = true   // 1203 她：外观页「每轮第一条旁边显示我的头像」
+    @AppStorage("chatNarrationSize") private var narrationSize = 12.5   // 1204 #6847 她：字体大小下面加一根旁白字体大小
     @State private var openedToolDetail: ActivityItem? = nil
     @State private var showRecall = false
     @State private var thMindOpen = false   // 1010 树屋那排字里的 mind（原生思考）
@@ -6082,7 +6083,8 @@ struct MessageRow: View {
 
     private func processThought(_ text: String) -> some View {
         // 0924 她要的：思绪用宋体斜体（中文也真斜，走 UIKit obliqueness）
-        ObliqueText(text: text, size: 12.5, color: UIColor(theme.thoughtColor), lineSpacing: 3)
+        // 1204 #6847 字号跟外观页「旁白字体大小」走（默认 12.5），行距按原来 12.5 配 3 的比例跟着放
+        ObliqueText(text: text, size: CGFloat(narrationSize), color: UIColor(theme.thoughtColor), lineSpacing: CGFloat(narrationSize) * 0.24)
     }
 
     private func thinkPanelRow(_ text: String, index: Int, showRecall: Bool) -> some View {

@@ -2478,6 +2478,7 @@ private struct BubbleAppearanceSettingsView: View {
     @AppStorage("assistantName") private var assistantName = "陈璟"
     @AppStorage("alcoveTheme") private var themeName = "haven"
     @AppStorage("chatFontSize") private var fontSize = 14
+    @AppStorage("chatNarrationSize") private var narrationSize = 12.5   // 1204 #6847 旁白（思绪那块）字号
     @AppStorage("chatBubbleGap") private var bubbleGap = 6.0
     @AppStorage("chatTurnGap") private var turnGap = 22.0   // 0929：他连着两轮之间（中间没时间胶囊）多留的空
     @AppStorage(BubblePadV.key) private var bubblePadV = 0.0   // 1016 #4002 气泡上下高度
@@ -2506,6 +2507,7 @@ private struct BubbleAppearanceSettingsView: View {
         case .text:
             VStack(spacing: 12) {
                 fontSizeSlider
+                narrationSizeSlider
                 if !chatTheme.isKakao { bubblePadSlider }
                 bubbleGapSlider
                 turnGapSlider
@@ -2564,6 +2566,7 @@ private struct BubbleAppearanceSettingsView: View {
                 section("文字") {
                     VStack(spacing: 12) {
                         fontSizeSlider
+                        narrationSizeSlider
                         if !chatTheme.isKakao { bubblePadSlider }
                         bubbleGapSlider
                         turnGapSlider
@@ -2877,6 +2880,23 @@ private struct BubbleAppearanceSettingsView: View {
                 .tint(panelTheme.fyAccent)
 
             Text("\(fontSize) pt")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundColor(panelTheme.textDim)
+                .frame(width: 45, alignment: .trailing)
+        }
+    }
+
+    /// 1204 #6847 她：「字体调节下面加一个旁白字体大小调节」——他每轮展开的那块旁白（斜体宋体），默认 12.5
+    private var narrationSizeSlider: some View {
+        HStack(spacing: 9) {
+            Text("旁白字体大小")
+                .font(.system(size: 12))
+                .frame(width: 100, alignment: .leading)
+
+            Slider(value: $narrationSize, in: 10...18, step: 0.5)
+                .tint(panelTheme.fyAccent)
+
+            Text(String(format: narrationSize.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f pt" : "%.1f pt", narrationSize))
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundColor(panelTheme.textDim)
                 .frame(width: 45, alignment: .trailing)
