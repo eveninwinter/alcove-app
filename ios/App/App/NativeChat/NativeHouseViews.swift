@@ -8770,7 +8770,7 @@ private struct NativeStudioView: View {
                                 .font(.system(size: 10)).foregroundColor(theme.textDim).padding(9)
                         }
                         Color.clear.frame(height: 1).id("studio-tail")
-                    }.padding(.horizontal, isKakao ? 12 : 15).padding(.bottom, 16)   // 0924 晚：Kakao 下跟主聊天列表一样留 12
+                    }.padding(.horizontal, 12).padding(.bottom, 16)   // 0924 晚 Kakao、1204 #6901 全部主题都跟主聊天列表一样留 12
                     .background(StudioScrollClipper())
                 }
                 .defaultScrollAnchor(.bottom)
@@ -8902,12 +8902,39 @@ private struct NativeStudioView: View {
                 }
                 out.append(StudioDisplayItem(id: message.int("id"), group: bunch))
                 i = j
+            } else if studioPlainText(message) {
+                // 1204 #6901 她：「直接套主聊天合并气泡的代码 一模一样」——照 ChatView「整个」模式：
+                // 同一轮里连着的几段字并成一个气泡，段与段之间空一行（joined "\n\n"），时间落在并完的尾巴上。
+                // 工作室表里没有轮次号：后端收轮时把一段话按空行拆成几行一口气写进去，
+                // 后面几行不带思考 / 工具、时间跟前一行差不到两秒，靠这个认同一轮
+                var bunch = [message]
+                var j = i + 1
+                while j < messages.count, studioPlainText(messages[j]),
+                      messages[j].string("thinking").isEmpty, messages[j].string("tool_log").isEmpty,
+                      messages[j].int("task_id") == message.int("task_id"),
+                      let a = studioDate(messages[j - 1]), let b = studioDate(messages[j]),
+                      (0..<2).contains(b.timeIntervalSince(a)) {   // 出包通知那种别的写手插进来的，时间会倒着走，不并
+                    bunch.append(messages[j]); j += 1
+                }
+                var merged = bunch[bunch.count - 1]
+                merged["id"] = message.int("id")
+                merged["thinking"] = message.string("thinking")
+                merged["tool_log"] = message.string("tool_log")
+                merged["text"] = bunch.map { $0.string("text") }.joined(separator: "\n\n")
+                out.append(StudioDisplayItem(id: message.int("id"), group: [merged], members: bunch.map { $0.int("id") }))
+                i = j
             } else {
                 out.append(StudioDisplayItem(id: message.int("id"), group: [message]))
                 i += 1
             }
         }
         return out
+    }
+
+    /// 能不能并：我说的、干干净净一段字（没图没文件）——跟 ChatView.thPlainText 同一个意思
+    private func studioPlainText(_ m: [String: Any]) -> Bool {
+        m.string("role") == "assistant" && m.string("attachment_url").isEmpty
+            && !m.string("text").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// 多图横排气泡：≤2 并排，>2 横滑（跟主聊天一个观感），配文垫在图下面
@@ -9024,8 +9051,8 @@ private struct NativeStudioView: View {
         let tools = StudioToolStep.parse(message.string("tool_log"))
         // 0924 晚她要的：Kakao 下工作室气泡跟主聊天一样宽——间距钉成 0、两边空白按主聊天的 48，
         // 头像后面照旧留 16（原来 8 + 系统默认间距 8），猫图案不挡头像；他那边右侧少留 8 补回来，最宽跟主聊天一样
-        return HStack(alignment: (isKakao && !mine) ? .top : .bottom, spacing: isKakao ? 0 : nil) {
-            if mine { Spacer(minLength: isKakao ? 48 : 52) }
+        return HStack(alignment: (isKakao && !mine) ? .top : .bottom, spacing: 0) {   // 1204 #6901 全部主题跟主聊天一样钉 0，两边只让 48
+            if mine { Spacer(minLength: 48) }
             if isKakao && !mine && kakaoShowAvatar {
                 KakaoAvatarView(visible: head).padding(.trailing, 16)   // 0924 她定的：不带名字
             }
@@ -9069,11 +9096,11 @@ private struct NativeStudioView: View {
                     studioText(message.string("text"), message: message, color: studioBubbleText(mine))
                         .padding(.horizontal, 14).padding(.vertical, 11)
                         .modifier(StudioChatBubble(theme: chatTheme, mine: mine))
-                        .frame(maxWidth: 300, alignment: mine ? .trailing : .leading)
+                        // 1204 #6901 她：「气泡长度也跟主聊天对齐」——去掉 300 封顶，跟主聊天一样只让两边 48
                     }
                 }
             }
-            if !mine { Spacer(minLength: isKakao ? (kakaoShowAvatar ? 40 : 48) : 52) }
+            if !mine { Spacer(minLength: (isKakao && kakaoShowAvatar) ? 40 : 48) }
         }
     }
 
@@ -9249,7 +9276,7 @@ private struct NativeStudioView: View {
         }
         // 等搜索页收起、列表排好再滚
         try? await Task.sleep(nanoseconds: 400_000_000)
-        let target = displayItems.first { $0.group.contains { $0.int("id") == id } }?.id ?? id
+        let target = displayItems.first { $0.members.contains(id) || $0.group.contains { $0.int("id") == id } }?.id ?? id
         scrollRequest = nil
         scrollRequest = target
         flashID = target
@@ -9296,10 +9323,12 @@ private extension Dictionary where Key == String, Value == Any {
     var studioMessageID: Int { int("id") }
 }
 
-/// 消息列表的显示单元：普通消息单独一条；同组图片折成一条横排
+/// 消息列表的显示单元：普通消息单独一条；同组图片折成一条横排；我同一轮连着的几段字并成一条
 private struct StudioDisplayItem: Identifiable {
     let id: Int
     let group: [[String: Any]]
+    /// 这一条吃进去的所有消息 id（搜索跳转找它在哪一行）
+    var members: [Int] = []
     var primary: [String: Any] { group[0] }
 }
 
