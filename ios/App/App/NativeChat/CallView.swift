@@ -822,8 +822,15 @@ struct CallSummaryBubble: View {
                 Text(text)
                     .font(.system(size: 14.5))
                     .foregroundColor(theme.text)
-                CallGlyph(size: 15, color: theme.text.opacity(0.75),
-                          down: !info.connected)
+                if info.video {
+                    // 1204 她：「视频通话的符号跟语音不一样，是一个摄像头，微信那种」——线条摄像头，接没接通都是它
+                    Image(systemName: "video")
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundColor(theme.text.opacity(0.75))
+                } else {
+                    CallGlyph(size: 15, color: theme.text.opacity(0.75),
+                              down: !info.connected)
+                }
             }
             .padding(.horizontal, 13).padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 15, style: .continuous)

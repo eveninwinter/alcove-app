@@ -428,7 +428,8 @@ struct ChatMessage: Identifiable, Equatable {
                 callID: c["call_id"] as? String ?? "",
                 kind: c["kind"] as? String ?? "out",
                 outcome: c["outcome"] as? String ?? "ended",
-                seconds: c["seconds"] as? Int ?? 0)
+                seconds: c["seconds"] as? Int ?? 0,
+                video: c["video"] as? Bool ?? false)
         }
     }
 
@@ -523,6 +524,8 @@ struct CallSummaryInfo: Equatable {
     let kind: String          // in / out
     let outcome: String       // ended / declined / missed / asleep / cancelled
     let seconds: Int
+    /// 1204 她：视频通话的摘要用摄像头图标（微信那种），后台 extra.call.video 给
+    var video: Bool = false
 
     var connected: Bool { outcome == "ended" }
     var duration: String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
