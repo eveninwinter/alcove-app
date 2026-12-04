@@ -291,7 +291,7 @@ struct GroupChatView: View {
         .ignoresSafeArea()
     }
 
-    // 顶栏：返回｜群名（点一下改）＋「3 人」｜设置齿轮。跟主聊天糖玻璃顶栏一样高、一样往上提 14
+    // 顶栏：返回｜群名（点一下改）｜设置齿轮（1204「3 人」拿掉了）。跟主聊天糖玻璃顶栏一样高、一样往上提 14
     private var header: some View {
         HStack(spacing: 10) {
             SugarRoundButton(systemName: "chevron.left", gloss: gloss, action: onDismiss)
@@ -301,16 +301,14 @@ struct GroupChatView: View {
                 nameDraft = store.name
                 renaming = true
             } label: {
-                VStack(spacing: 1) {
-                    Text(store.name)
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundColor(SugarPalette.name)
-                        .lineLimit(1)
-                    Text("3 人").font(.system(size: 10.5, weight: .semibold, design: .rounded)).foregroundColor(SugarPalette.soft)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
+                // 1204 #6859 她：「3人那个也去掉」——顶栏只剩群名
+                Text(store.name)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundColor(SugarPalette.name)
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             Spacer(minLength: 4)
@@ -326,45 +324,59 @@ struct GroupChatView: View {
     private func row(_ r: GroupRecord, prev: GroupRecord?, next: GroupRecord?) -> some View {
         let gap = prev.flatMap { p in r.date.flatMap { d in p.date.map { d.timeIntervalSince($0) } } } ?? .infinity
         let newRound = prev == nil || prev?.who != r.who || gap > 300
-        let showStamp = prev == nil || gap > 300
+        // 1204 她：「把头像换成跟我主聊天一样的头像在气泡上方并且要带时间戳」——原来居中那行时间和气泡旁边的头像都撤了，
+        // 每轮第一条上面一行：她自己是「时间 头像」靠右，陈璟和隅是「头像 时间」靠左；名字不写（主聊天也不写），认头像
         VStack(spacing: 0) {
-            if showStamp, let d = r.date {
-                Text(Self.stampFmt.string(from: d))
-                    .font(SugarStampFont.font)
-                    .tracking(0.2)
-                    .foregroundColor(TreehouseInk.ink.opacity(0.72))
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, prev == nil ? 4 : 14)
-                    .padding(.bottom, 6)
-            }
             if r.isMine { mine(r, head: newRound) } else { theirs(r, head: newRound) }
         }
-        .padding(.top, newRound && !showStamp ? 10 : 0)
+        .padding(.top, newRound ? (prev == nil ? 4 : 12) : 0)
         .padding(.bottom, 6)
     }
 
     private func theirs(_ r: GroupRecord, head: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            if head { avatar(r.who) } else { Color.clear.frame(width: 34, height: 1) }
-            VStack(alignment: .leading, spacing: 3) {
-                if head {
-                    Text(GroupLook.names[r.who] ?? r.name)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundColor(SugarPalette.soft)
-                        .padding(.leading, 4)
-                }
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                if head { headLine(r, mine: false) }
                 bubble(r, user: false)
             }
-            Spacer(minLength: 40)
+            Spacer(minLength: 48)
         }
     }
 
     private func mine(_ r: GroupRecord, head: Bool) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Spacer(minLength: 40)
-            bubble(r, user: true)
-            if head { avatar(r.who) } else { Color.clear.frame(width: 34, height: 1) }
+        HStack(spacing: 0) {
+            Spacer(minLength: 48)
+            VStack(alignment: .trailing, spacing: 0) {
+                if head { headLine(r, mine: true) }
+                bubble(r, user: true)
+            }
         }
+    }
+
+    /// 照主聊天糖玻璃她那一行（ChatView 1128 #6296–6355、1203）：头像 36、贴着气泡外边；头像底边对时间那行字的基线，
+    /// 画的位置往下 3（排版不动）；时间离气泡 4＋3
+    private func headLine(_ r: GroupRecord, mine: Bool) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: 6) {
+            if !mine { headAvatar(r.who) }
+            if let d = r.date {
+                Text(Self.stampFmt.string(from: d))
+                    .font(SugarStampFont.font)
+                    .tracking(0.2)
+                    .foregroundColor(TreehouseInk.ink.opacity(0.72))
+                    .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
+                    .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
+                    .fixedSize()
+                    .padding(.bottom, 4)
+            }
+            if mine { headAvatar(r.who) }
+        }
+        .padding(.bottom, 3)
+    }
+
+    private func headAvatar(_ who: String) -> some View {
+        avatar(who)
+            .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+            .offset(y: 3)
     }
 
     private func bubble(_ r: GroupRecord, user: Bool) -> some View {
@@ -385,7 +397,7 @@ struct GroupChatView: View {
 
     private func avatar(_ who: String) -> some View {
         _ = lookStamp
-        return GroupAvatar(who: who, size: 34)
+        return GroupAvatar(who: who, size: 36)   // 1204 跟主聊天她那颗一样大
     }
 
     // 底栏：跟主聊天糖玻璃同一块玻璃（左右对齐玻璃卡、往下提到 -10），里面白胶囊打字框＋亮面「发送」
@@ -485,6 +497,9 @@ struct GroupSettingsSheet: View {
     @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
     @State private var nameDraft = ""
     @State private var picking: String?
+    /// 1204 她：「你的头像我换不上去」——选完图系统先关相册（picking 被清成 nil）再交图，onChange 里 picking 已经空了，
+    /// 图就没地方放。换给谁另记在这，交完图才清
+    @State private var pickFor: String?
     @State private var photo: PhotosPickerItem?
 
     private var sugarName: String { _ = themeName; return AlcoveAppearance.isDark ? "sugar-dark" : "sugar" }
@@ -505,7 +520,7 @@ struct GroupSettingsSheet: View {
                             GroupAvatar(who: who, size: 40).id("\(who)\(lookStamp)")
                             Text(GroupLook.names[who] ?? who)
                             Spacer()
-                            Button("换一张") { picking = who }
+                            Button("换一张") { pickFor = who; picking = who }
                                 .buttonStyle(.borderless)
                             if UserDefaults.standard.string(forKey: GroupLook.avatarKey(who)) != nil {
                                 Button("恢复") { GroupLook.setAvatar(nil, for: who) }
@@ -567,13 +582,14 @@ struct GroupSettingsSheet: View {
         .photosPicker(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
                       selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
-            guard let item, let who = picking else { return }
+            guard let item, let who = pickFor ?? picking else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
                     GroupLook.setAvatar(img, for: who)
                 }
                 photo = nil
                 picking = nil
+                pickFor = nil
             }
         }
     }
