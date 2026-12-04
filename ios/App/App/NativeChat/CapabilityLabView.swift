@@ -288,6 +288,20 @@ enum AlcoveLiveActivityController {
                     continue
                 }
                 tick += 1
+                // 1204 #6880 她：他早说完了，锁屏还挂着“正在回复你…”。“正在…”过了九十秒（或者被写丢了过期时间）就在这里换回 idle
+                let stuck = activities.filter {
+                    $0.content.state.message.hasPrefix("正在")
+                        && ($0.content.staleDate.map { $0 < Date() } ?? true)
+                }
+                if !stuck.isEmpty {
+                    let idle = await idleMessage()
+                    for activity in stuck {
+                        var state = activity.content.state
+                        state.message = idle
+                        state.idle = idle
+                        await activity.update(ActivityContent(state: state, staleDate: nil))
+                    }
+                }
                 // 1125 全屋按钮切了白天/黑夜：锁屏条几秒内跟着换，也告诉服务器（它推的岛也带上）
                 let dark = await MainActor.run { systemDark }   // 1203：跟手机系统，不跟全屋按钮
                 let alpha = cardAlpha
@@ -301,7 +315,7 @@ enum AlcoveLiveActivityController {
                         state.dark = dark
                         state.alpha = alpha
                         if bpm > 0 { state.bpm = bpm }
-                        await activity.update(ActivityContent(state: state, staleDate: nil))
+                        await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
                     }
                 }
                 guard bpm > 0 else { continue }
@@ -309,7 +323,7 @@ enum AlcoveLiveActivityController {
                     var state = activity.content.state
                     state.bpm = bpm
                     state.dark = dark
-                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                    await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
                 }
             }
             await MainActor.run { pulseTask = nil }
@@ -360,7 +374,7 @@ enum AlcoveLiveActivityController {
             for activity in all {
                 var state = activity.content.state
                 state.alpha = alpha
-                await activity.update(ActivityContent(state: state, staleDate: nil))
+                await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
             }
         }
     }
@@ -376,7 +390,7 @@ enum AlcoveLiveActivityController {
                 var state = activity.content.state
                 state.dark = dark
                 state.alpha = alpha
-                await activity.update(ActivityContent(state: state, staleDate: nil))
+                await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
             }
         }
     }
@@ -485,7 +499,7 @@ enum AlcoveLiveActivityController {
                     var state = activity.content.state
                     state.bpm = bpm
                     state.alpha = cardAlpha
-                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                    await activity.update(ActivityContent(state: state, staleDate: activity.content.staleDate))
                 }
             }
             ensurePulseUpdates()
@@ -559,7 +573,7 @@ enum AlcoveLiveActivityController {
         guard await activitiesEnabled() else { return }
         _ = try? await requestIsland(
             attributes: AlcoveLabAttributes(name: UserDefaults.standard.string(forKey: "assistantName") ?? "陈璟"),
-            content: ActivityContent(state: state, staleDate: nil)
+            content: ActivityContent(state: state, staleDate: stale)
         )
         ensurePulseUpdates()
     }
