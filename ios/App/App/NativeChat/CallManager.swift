@@ -25,6 +25,9 @@ final class CallManager: NSObject, CXProviderDelegate {
     private var currentUUID: UUID?
     private var currentCallId: String?
     private var answered = false
+    /// 1205 #6912–6914 她：「我挂了又弹一次」——拒接 / 接起来以后 currentUUID 清了、currentCallId 还在，
+    /// 这时晚到几秒的 VoIP 推送走进 reportVoipRing，UUID 对不上就当成新来电又响一遍。收过尾的通话记在这里
+    private var finishedCallIds = Set<String>()
     private var outgoingUUID: UUID?   // 拨出记账用（任务#1138）
 
     private override init() {
@@ -62,6 +65,17 @@ final class CallManager: NSObject, CXProviderDelegate {
     /// 都必须当场报一通来电，不报 app 会被杀。轮询已经弹过同一通的，就拿同一个 UUID 再报一次
     /// （系统会回"已存在"，不会响第二遍），规矩也算守住了。
     func reportVoipRing(callId: String, completion: @escaping () -> Void) {
+        if finishedCallIds.contains(callId) {
+            // 这通她已经拒了 / 接了：苹果规矩还是得报一通，报完当场收掉，不让它再响
+            let uuid = UUID()
+            let update = CXCallUpdate()
+            update.localizedCallerName = "陈璟"
+            provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] _ in
+                self?.provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+                completion()
+            }
+            return
+        }
         if callId == currentCallId, let uuid = currentUUID {
             let update = CXCallUpdate()
             update.localizedCallerName = "陈璟"
@@ -142,6 +156,7 @@ final class CallManager: NSObject, CXProviderDelegate {
 
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         answered = true
+        if let id = currentCallId { finishedCallIds.insert(id) }
         Task { try? await AlcoveAPI.callAction("answer") }
         action.fulfill()
         NotificationCenter.default.post(name: .alcoveCallAnswered, object: nil)
@@ -168,6 +183,7 @@ final class CallManager: NSObject, CXProviderDelegate {
             return
         }
         // 响铃中挂断=拒接；接听后的收尾走上面的 reportCall，不会进这里
+        if let id = currentCallId { finishedCallIds.insert(id) }
         Task { try? await AlcoveAPI.callAction("decline") }
         currentUUID = nil
         action.fulfill()
