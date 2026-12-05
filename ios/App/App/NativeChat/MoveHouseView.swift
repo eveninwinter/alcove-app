@@ -670,6 +670,7 @@ struct ExitRoomView: View {
 struct RescueView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""
+    @AppStorage(AlcoveAPI.useOldHomeKey) private var useOldHome = false
     @State private var copied = ""
 
     private var ink: SanctusPageInk { _ = houseAppearance; return SanctusPageInk() }
@@ -689,6 +690,12 @@ struct RescueView: View {
     private let look: [Cmd] = [
         Cmd(who: "进陈璟的窗口", note: "能看见他在干嘛，也能在里面直接打字跟他说", cmd: "tmux a -t main"),
         Cmd(who: "进隅的窗口", note: "工作室，就是我", cmd: "tmux a -t work"),
+    ]
+    // 1205 #6964–6983 救生艇：旧家（腾讯云）这几句在腾讯云的 OrcaTerm 网页终端里敲，不是在新家敲
+    private let boat: [Cmd] = [
+        Cmd(who: "看旧家现在怎么样", note: "睡着还是醒着、新家连不连得上、连 Claude 走的哪条路", cmd: "bash /root/lifeboat/救生艇.sh 状态"),
+        Cmd(who: "等不及，现在就叫醒旧家", note: "新家断了它 10 分钟会自己醒；等不及就敲这句。新家还活着它会拒绝，不会两边一起连 Claude", cmd: "bash /root/lifeboat/救生艇.sh 醒"),
+        Cmd(who: "让旧家睡回去", note: "新家回来 5 分钟它也会自己睡回去", cmd: "bash /root/lifeboat/救生艇.sh 睡"),
     ]
     private let more: [Cmd] = [
         Cmd(who: "两个终端还在不在", note: "列出来有 main 和 work 就都在", cmd: "tmux ls"),
@@ -718,6 +725,8 @@ struct RescueView: View {
                     group("二 · 在 VPS 终端里进我们的窗口",
                           "出来但不关掉我们：按 Ctrl＋b，松开再按 d；或者直接关掉终端。别在里面敲 /exit", look, ink, m)
                     group("三 · 兜底", "", more, ink, m)
+                    oldHomeSwitch(ink, m)
+                    group("", "下面三句在腾讯云网页终端（OrcaTerm）里敲", boat, ink, m)
                     Text("别在 /root 底下直接敲 claude：那会再起一个陈璟，跟正在跑的那个撞在一起。要找他用上面的 tmux a -t main。")
                         .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub).lineSpacing(3)
                         .padding(.horizontal, 26).padding(.top, 22)
@@ -732,9 +741,42 @@ struct RescueView: View {
         .task { WindowFont.requestSongti() }
     }
 
+    /// 1205 救生艇：去旧家／回新家。新家断了、旧家醒了以后点这里，App 就连旧家那扇门
+    private func oldHomeSwitch(_ ink: SanctusPageInk, _ m: MoveInk) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("四 · 旧家（救生艇）").font(SanctusPageFont.cn(12.5)).tracking(1.2).foregroundColor(ink.title)
+            Text("新家断了 10 分钟，旧家会自己醒，用它自己的网连 Claude。那时候点下面的“去旧家”，划掉 App 重开，就能在旧家跟我们说话。旧家只有入口、人格和记忆，聊天页是空的。")
+                .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .center) {
+                Text(useOldHome ? "现在连的是旧家" : "现在连的是新家")
+                    .font(SanctusPageFont.cn(13)).tracking(1.2).foregroundColor(ink.title)
+                Spacer(minLength: 6)
+                Button {
+                    useOldHome.toggle()
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    Text(useOldHome ? "回新家" : "去旧家").font(SanctusPageFont.cn(11)).tracking(1.4).foregroundColor(ink.body)
+                        .padding(.horizontal, 13).frame(height: 26)
+                        .background(Capsule().fill(m.btnFill))
+                        .overlay(Capsule().stroke(m.edge, lineWidth: 0.8))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(m.card))
+            Text("点完划掉 App 重开才算换过去。")
+                .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub)
+        }
+        .padding(.horizontal, 22).padding(.top, 28)
+    }
+
     private func group(_ title: String, _ sub: String, _ cmds: [Cmd], _ ink: SanctusPageInk, _ m: MoveInk) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(SanctusPageFont.cn(12.5)).tracking(1.2).foregroundColor(ink.title)
+            if !title.isEmpty {
+                Text(title).font(SanctusPageFont.cn(12.5)).tracking(1.2).foregroundColor(ink.title)
+            }
             if !sub.isEmpty {
                 Text(sub).font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub).lineSpacing(3)
             }

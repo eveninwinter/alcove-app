@@ -12,7 +12,12 @@ enum AlcoveAPI {
     static let newHomeBase = URL(string: "https://alcove-next.ob-memory.uk")!
     static let tryNewHomeKey = "alcoveTryNewHome"
     static var tryingNewHome: Bool { UserDefaults.standard.bool(forKey: tryNewHomeKey) }
-    static var base: URL { tryingNewHome ? newHomeBase : homeBase }
+    /// 1205 #6966 救生艇：旧家（腾讯云）单独一扇门，跟新家那条隧道完全分开。打开以后整个 App 连旧家，划掉 App 重开生效。
+    /// 旧家平时睡着，新家断了 10 分钟它自己醒；醒着才连得上
+    static let oldHomeBase = URL(string: "https://alcove-old.ob-memory.uk")!
+    static let useOldHomeKey = "alcoveUseOldHome"
+    static var usingOldHome: Bool { UserDefaults.standard.bool(forKey: useOldHomeKey) }
+    static var base: URL { usingOldHome ? oldHomeBase : (tryingNewHome ? newHomeBase : homeBase) }
 
     /// 1112 #5044 锁门：外网进来的请求后台都要这把钥匙（CI 从 GitHub Secrets 注入 Info.plist 的 AlcoveLocToken，跟位置上报同一把）。
     /// 我们自己的请求带在头里；AsyncImage、播放器、网页这些不走我们 session 的，靠同名 cookie 带过去
