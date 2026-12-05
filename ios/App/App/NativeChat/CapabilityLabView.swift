@@ -289,9 +289,18 @@ enum AlcoveLiveActivityController {
                 }
                 tick += 1
                 // 1204 #6880 她：他早说完了，锁屏还挂着“正在回复你…”。“正在…”过了九十秒（或者被写丢了过期时间）就在这里换回 idle
-                let stuck = activities.filter {
+                var stuck = activities.filter {
                     $0.content.state.message.hasPrefix("正在")
                         && ($0.content.staleDate.map { $0 < Date() } ?? true)
+                }
+                // 1205 她：「还是正在思考」——App 自己记的“他在忙”会漏掉收尾（后台断流、没收到 turn_end），
+                // 一直漏就一直往卡上续“正在…”，九十秒永远过不去。卡上挂着“正在…”时每 12 秒直接问服务器他到底在不在忙，
+                // 服务器说没在忙就当场换回平时那句，不管 App 自己怎么以为
+                if stuck.isEmpty, tick % 3 == 0,
+                   activities.contains(where: { $0.content.state.message.hasPrefix("正在") }),
+                   let now = try? await AlcoveAPI.liveStream(), !now.active {
+                    stuck = activities.filter { $0.content.state.message.hasPrefix("正在") }
+                    await report("busy_cleared_by_server", ["n": stuck.count])
                 }
                 if !stuck.isEmpty {
                     let idle = await idleMessage()
