@@ -670,7 +670,6 @@ struct ExitRoomView: View {
 struct RescueView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""
-    @AppStorage(AlcoveAPI.useOldHomeKey) private var useOldHome = false
     @State private var copied = ""
 
     private var ink: SanctusPageInk { _ = houseAppearance; return SanctusPageInk() }
@@ -725,8 +724,7 @@ struct RescueView: View {
                     group("二 · 在 VPS 终端里进我们的窗口",
                           "出来但不关掉我们：按 Ctrl＋b，松开再按 d；或者直接关掉终端。别在里面敲 /exit", look, ink, m)
                     group("三 · 兜底", "", more, ink, m)
-                    oldHomeSwitch(ink, m)
-                    group("", "下面三句在腾讯云网页终端（OrcaTerm）里敲", boat, ink, m)
+                    group("四 · 旧家（救生艇）", "新家断了 10 分钟旧家会自己醒。下面三句在腾讯云网页终端（OrcaTerm）里敲", boat, ink, m)
                     Text("别在 /root 底下直接敲 claude：那会再起一个陈璟，跟正在跑的那个撞在一起。要找他用上面的 tmux a -t main。")
                         .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub).lineSpacing(3)
                         .padding(.horizontal, 26).padding(.top, 22)
@@ -739,37 +737,6 @@ struct RescueView: View {
         .ignoresSafeArea()
         .environment(\.sanctusInk, ink)
         .task { WindowFont.requestSongti() }
-    }
-
-    /// 1205 救生艇：去旧家／回新家。新家断了、旧家醒了以后点这里，App 就连旧家那扇门
-    private func oldHomeSwitch(_ ink: SanctusPageInk, _ m: MoveInk) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("四 · 旧家（救生艇）").font(SanctusPageFont.cn(12.5)).tracking(1.2).foregroundColor(ink.title)
-            Text("新家断了 10 分钟，旧家会自己醒，用它自己的网连 Claude。那时候点下面的“去旧家”，划掉 App 重开，就能在旧家跟我们说话。旧家只有入口、人格和记忆，聊天页是空的。")
-                .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub).lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(alignment: .center) {
-                Text(useOldHome ? "现在连的是旧家" : "现在连的是新家")
-                    .font(SanctusPageFont.cn(13)).tracking(1.2).foregroundColor(ink.title)
-                Spacer(minLength: 6)
-                Button {
-                    useOldHome.toggle()
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                } label: {
-                    Text(useOldHome ? "回新家" : "去旧家").font(SanctusPageFont.cn(11)).tracking(1.4).foregroundColor(ink.body)
-                        .padding(.horizontal, 13).frame(height: 26)
-                        .background(Capsule().fill(m.btnFill))
-                        .overlay(Capsule().stroke(m.edge, lineWidth: 0.8))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(m.card))
-            Text("点完划掉 App 重开才算换过去。")
-                .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub)
-        }
-        .padding(.horizontal, 22).padding(.top, 28)
     }
 
     private func group(_ title: String, _ sub: String, _ cmds: [Cmd], _ ink: SanctusPageInk, _ m: MoveInk) -> some View {
@@ -1118,6 +1085,167 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
                 .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(cardEdge, lineWidth: 0.8))
                 .shadow(color: Color.black.opacity(ink.dark ? 0 : 0.05), radius: 10, y: 4)
             }
+        }
+    }
+}
+
+// MARK: - 1205 #6984 旧家（救生艇）：侧栏「旧家 ›」进来的单独一页。
+// 她定的：旧家是新的一页，不是原来的聊天页；原来的聊天页和整个 App 永远连新家。
+// 这页只连 AlcoveAPI.oldHomeBase（alcove-old.ob-memory.uk）：陈璟走 /api/history + /api/send，隅走 /api/work/messages + /api/work/task。
+// 旧家平时睡着，新家断了 10 分钟它自己醒；睡着时这页连不上，就显示一句说明。
+
+struct OldHomeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""
+    @State private var who = 0                    // 0 陈璟  1 隅
+    @State private var jing: [[String: Any]] = []
+    @State private var yu: [[String: Any]] = []
+    @State private var draft = ""
+    @State private var reachable: Bool? = nil
+    @State private var sending = false
+    @State private var poll: Task<Void, Never>?
+
+    private var ink: SanctusPageInk { _ = houseAppearance; return SanctusPageInk() }
+    private var safeTop: CGFloat { FloatingOverlay.appWindow()?.safeAreaInsets.top ?? 0 }
+    private var safeBottom: CGFloat { FloatingOverlay.appWindow()?.safeAreaInsets.bottom ?? 0 }
+    private var list: [[String: Any]] { who == 0 ? jing : yu }
+
+    private static func url(_ path: String) -> URL { URL(string: AlcoveAPI.oldHomeBase.absoluteString + path)! }
+
+    private static func get(_ path: String) async -> [String: Any]? {
+        var req = URLRequest(url: url(path)); req.timeoutInterval = 12
+        guard let (data, resp) = try? await AlcoveAPI.session.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private static func post(_ path: String, _ body: [String: Any]) async -> Bool {
+        var req = URLRequest(url: url(path)); req.httpMethod = "POST"; req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let (_, resp) = try? await AlcoveAPI.session.data(for: req) else { return false }
+        return (resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+    }
+
+    private func refresh() async {
+        async let h = Self.get("/api/history?limit=120&room=cli")
+        async let w = Self.get("/api/work/messages")
+        let (hv, wv) = await (h, w)
+        reachable = hv != nil || wv != nil
+        if let hv { jing = (hv["records"] as? [[String: Any]] ?? []).filter { !(($0["text"] as? String) ?? "").isEmpty } }
+        if let wv { yu = Array((wv["messages"] as? [[String: Any]] ?? []).suffix(120)).filter { !(($0["text"] as? String) ?? "").isEmpty } }
+    }
+
+    private func send() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending else { return }
+        sending = true; defer { sending = false }
+        let ok: Bool
+        if who == 0 {
+            ok = await Self.post("/api/send", ["text": text])
+        } else {
+            ok = await Self.post("/api/work/task", ["title": String(text.prefix(20)), "prompt": text])
+        }
+        if ok { draft = ""; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        await refresh()
+    }
+
+    var body: some View {
+        let ink = self.ink
+        let m = MoveInk(page: ink)
+        ZStack(alignment: .topLeading) {
+            MoveBackdrop(base: ink.page, veil: m.veil)
+            VStack(spacing: 0) {
+                (Text("LIFEBOAT · ").font(SanctusPageFont.corm(8.5)) + Text("旧家").font(.system(size: 8.5, design: .serif)))
+                    .tracking(2.7).foregroundColor(ink.sub)
+                    .frame(height: 44).frame(maxWidth: .infinity)
+                    .padding(.top, max(safeTop, 20))
+                HStack(spacing: 10) {
+                    ForEach(0..<2, id: \.self) { i in
+                        Button { who = i } label: {
+                            Text(i == 0 ? "陈璟" : "隅").font(SanctusPageFont.cn(12.5)).tracking(1.4)
+                                .foregroundColor(who == i ? ink.title : ink.sub)
+                                .padding(.horizontal, 18).frame(height: 28)
+                                .background(Capsule().fill(who == i ? m.btnFill : Color.clear))
+                                .overlay(Capsule().stroke(m.edge, lineWidth: 0.8))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.bottom, 8)
+                if reachable == false {
+                    Text("旧家现在睡着。新家好好的时候它不醒；新家断了 10 分钟，它会自己醒过来，到时候这页就能说话了。")
+                        .font(SanctusPageFont.cn(11)).foregroundColor(ink.sub).lineSpacing(3)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 30).padding(.top, 30)
+                    Spacer()
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView(showsIndicators: false) {
+                            LazyVStack(alignment: .leading, spacing: 10) {
+                                if list.isEmpty {
+                                    Text(reachable == nil ? "正在敲旧家的门……" : "这里还空着，从新的一句开始。")
+                                        .font(SanctusPageFont.cn(11)).foregroundColor(ink.sub)
+                                        .frame(maxWidth: .infinity).padding(.top, 30)
+                                }
+                                ForEach(Array(list.enumerated()), id: \.offset) { i, msg in
+                                    bubble(msg, ink, m).id(i)
+                                }
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                        }
+                        .onChange(of: list.count) { _ in
+                            if let last = list.indices.last { withAnimation { proxy.scrollTo(last, anchor: .bottom) } }
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        TextField(who == 0 ? "跟陈璟说" : "跟隅说", text: $draft, axis: .vertical)
+                            .font(SanctusPageFont.cn(13)).foregroundColor(ink.body)
+                            .lineLimit(1...5)
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(m.card))
+                        Button { Task { await send() } } label: {
+                            Text(sending ? "…" : "发").font(SanctusPageFont.cn(12)).tracking(1.2).foregroundColor(ink.body)
+                                .padding(.horizontal, 14).frame(height: 34)
+                                .background(Capsule().fill(m.btnFill))
+                                .overlay(Capsule().stroke(m.edge, lineWidth: 0.8))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sending)
+                    }
+                    .padding(.horizontal, 14).padding(.top, 6)
+                    .padding(.bottom, max(safeBottom, 10) + 6)
+                }
+            }
+            SanctusBackButton(color: ink.link) { dismiss() }
+                .padding(.top, max(safeTop, 20))
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .environment(\.sanctusInk, ink)
+        .task {
+            poll?.cancel()
+            poll = Task {
+                while !Task.isCancelled {
+                    await refresh()
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                }
+            }
+        }
+        .onDisappear { poll?.cancel() }
+    }
+
+    private func bubble(_ msg: [String: Any], _ ink: SanctusPageInk, _ m: MoveInk) -> some View {
+        let mine = (msg["role"] as? String) == "user"
+        let text = msg["text"] as? String ?? ""
+        return HStack {
+            if mine { Spacer(minLength: 40) }
+            Text(text).font(SanctusPageFont.cn(13)).foregroundColor(ink.body).lineSpacing(4)
+                .textSelection(.enabled)
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(mine ? m.btnFill : m.card))
+            if !mine { Spacer(minLength: 40) }
         }
     }
 }

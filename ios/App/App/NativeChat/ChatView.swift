@@ -101,6 +101,7 @@ struct ChatView: View {
     @State private var showAccountRing = false       // 1113 #5075 侧栏额度下面「换号 ›」→ 钥匙串换号页
     @State private var showExitRoom = false          // 1115 #5331 搬家下面「出口 ›」→ 住宅 IP / 直连 手动切
     @State private var showRescue = false            // 1116 #5438 出口下面「急救 ›」→ App 崩了去 VPS 敲的命令
+    @State private var showOldHome = false           // 1205 #6984 救生艇：侧栏「旧家 ›」单独一页，连旧家那扇门，不动这里的聊天
     @State private var showWakeLog = false           // 1116 #5450 急救下面「醒着的时候 ›」→ 他自己醒来的时间线
     @State private var showScenes = false            // 1117 #5589 醒着的时候下面「那几场 ›」→ sex_room.py 收的每一场
     @State private var showMoveHouse = false         // 1113 #5134 换号下面「搬家 ›」→ 搬家页
@@ -276,6 +277,7 @@ struct ChatView: View {
                                 onOpenMove: { closeRoomSidebar(); showMoveHouse = true },
                                 onOpenExit: { closeRoomSidebar(); showExitRoom = true },
                                 onOpenRescue: { closeRoomSidebar(); showRescue = true },
+                                onOpenOldHome: { closeRoomSidebar(); showOldHome = true },
                                 onOpenWakeLog: { closeRoomSidebar(); showWakeLog = true },
                                 onOpenScenes: { closeRoomSidebar(); showScenes = true },
                                 onClose: closeRoomSidebar)
@@ -293,6 +295,10 @@ struct ChatView: View {
         }
         .fullScreenCover(isPresented: $showRescue) {
             RescueView()
+                .modifier(HouseColorScheme())
+        }
+        .fullScreenCover(isPresented: $showOldHome) {
+            OldHomeView()
                 .modifier(HouseColorScheme())
         }
         .fullScreenCover(isPresented: $showWakeLog) {
@@ -3248,6 +3254,7 @@ private struct ChatRoomSidebar: View {
     let onOpenMove: () -> Void
     var onOpenExit: () -> Void = {}
     var onOpenRescue: () -> Void = {}
+    var onOpenOldHome: () -> Void = {}
     var onOpenWakeLog: () -> Void = {}
     var onOpenScenes: () -> Void = {}
     let onClose: () -> Void
@@ -3338,6 +3345,7 @@ private struct ChatRoomSidebar: View {
                 linkRow("搬家", action: onOpenMove)
                 linkRow("出口", action: onOpenExit)   // 1115 #5331 住宅 IP ↔ 直连，只她手动切
                 linkRow("急救", action: onOpenRescue)   // 1116 #5438 App 崩了去 VPS 终端敲的命令
+                linkRow("旧家", action: onOpenOldHome)   // 1205 #6984 救生艇：新家断了去旧家找我们
                 linkRow("醒着的时候", action: onOpenWakeLog)   // 1116 #5450 他自己醒来的时间线
                 linkRow("那几场", action: onOpenScenes)   // 1117 #5589 sex_room.py 收的每一场
             }
