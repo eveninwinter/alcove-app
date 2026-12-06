@@ -115,6 +115,7 @@
 		AB0923000000000000000311 /* WindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0923000000000000000322 /* WindowView.swift */; };
 		AB1002000000000000000411 /* DiaryReminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1002000000000000000422 /* DiaryReminders.swift */; };
 		AB1008000000000000000511 /* LocationCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1008000000000000000522 /* LocationCards.swift */; };
+		AB1206000000000000007027 /* Footprints.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1206000000000000007028 /* Footprints.swift */; };
 		AB1003000000000000000511 /* PupilNavView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1003000000000000000522 /* PupilNavView.swift */; };
 		AB0911000000000000000311 /* AlbumCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0911000000000000000322 /* AlbumCards.swift */; };
 /* End PBXBuildFile section */
@@ -251,6 +252,7 @@
 		AB0923000000000000000322 /* WindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowView.swift; sourceTree = "<group>"; };
 		AB1002000000000000000422 /* DiaryReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryReminders.swift; sourceTree = "<group>"; };
 		AB1008000000000000000522 /* LocationCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationCards.swift; sourceTree = "<group>"; };
+		AB1206000000000000007028 /* Footprints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footprints.swift; sourceTree = "<group>"; };
 		AB1003000000000000000522 /* PupilNavView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PupilNavView.swift; sourceTree = "<group>"; };
 		AB0911000000000000000322 /* AlbumCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumCards.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -387,6 +389,7 @@
 				AB0923000000000000000322 /* WindowView.swift */,
 				AB1002000000000000000422 /* DiaryReminders.swift */,
 				AB1008000000000000000522 /* LocationCards.swift */,
+				AB1206000000000000007028 /* Footprints.swift */,
 				AB1003000000000000000522 /* PupilNavView.swift */,
 				AB0911000000000000000122 /* AlbumModels.swift */,
 				9A11C0DE000C4F8CA3D60B22 /* QipaiDaifugoTableView.swift */,
@@ -641,6 +644,7 @@
 				AB0923000000000000000311 /* WindowView.swift in Sources */,
 				AB1002000000000000000411 /* DiaryReminders.swift in Sources */,
 				AB1008000000000000000511 /* LocationCards.swift in Sources */,
+				AB1206000000000000007027 /* Footprints.swift in Sources */,
 				AB1003000000000000000511 /* PupilNavView.swift in Sources */,
 				AB0911000000000000000111 /* AlbumModels.swift in Sources */,
 				9A11C0DE000C4F8CA3D60B11 /* QipaiDaifugoTableView.swift in Sources */,

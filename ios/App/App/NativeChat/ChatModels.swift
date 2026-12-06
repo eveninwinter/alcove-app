@@ -65,6 +65,8 @@ struct ChatMessage: Identifiable, Equatable {
     var attachmentFilename: String?
     var attachmentGroup: String?
     var asleepAtSend: Bool
+    /// 1206 #7029：没网时写的、有网才补发的（她的），或者她没网那段时间他说的（后台 extra.offline）。气泡下面一行「离线ing」
+    var offlineAtSend = false
     /// 1022 #4225：她点了「我睡着了」以后他发的（服务端触发器盖的章）。一轮挂一枚「你睡着时他发来的」胶囊
     var herAsleep: Bool = false
     var msgType: String?      // "sticker" / "call_summary" 等
@@ -392,6 +394,8 @@ struct ChatMessage: Identifiable, Equatable {
         if let a = json["asleep_at_send"] as? Int { self.asleepAtSend = a != 0 }
         else if let a = json["asleep_at_send"] as? Bool { self.asleepAtSend = a }
         else { self.asleepAtSend = false }
+        if let o = json["offline"] as? Int { self.offlineAtSend = o != 0 }
+        else if let o = json["offline"] as? Bool { self.offlineAtSend = o }
         if let a = json["her_asleep"] as? Int { self.herAsleep = a != 0 }
         else if let a = json["her_asleep"] as? Bool { self.herAsleep = a }
         self.msgType = json["msg_type"] as? String

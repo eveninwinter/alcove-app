@@ -367,12 +367,35 @@ struct TripRoomView: View {
     @State private var listLoaded = false
     @State private var inspFrom: TripRoute = .list      // 参考图从哪进来就回哪
     @State private var inspPlace: String?               // 从某一趟主页进来：直接停在同名地点
+    @State private var footprintsOpen = false            // 1206 #7027 足迹：没网也进得去（不靠这一趟的数据）
 
     var body: some View {
         ZStack {
             page
                 // 1103 #4722：照片选择器跟弹单挂在同一个 view 上只会有一个生效（弹单全打不开），选择器挂到里面这层
                 .photosPicker(isPresented: $pickingCover, selection: $coverItem, matching: .images)
+            // 1206 #7023–7027 足迹入口：浮在最上面、不跟行程数据走——山上没网、行程拉不下来也按得到
+            VStack {
+                HStack {
+                    Spacer()
+                    Button { footprintsOpen = true } label: {
+                        Image(systemName: "shoeprints.fill").font(.system(size: 14))
+                            .foregroundStyle(FPInk.ink)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(.ultraThinMaterial))
+                            .background(Circle().fill(Color.white.opacity(0.55)))
+                            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                    }
+                    .buttonStyle(.plain)
+                    // 挂在按钮自己身上：跟整页那个弹单分开挂，免得两个弹出抢一个位置（1103 #4722 吃过亏）
+                    .fullScreenCover(isPresented: $footprintsOpen) { FootprintsRoom() }
+                    .padding(.trailing, 58)
+                }
+                .padding(.top, TripSafe.top + 4)
+                Spacer()
+            }
+            .allowsHitTesting(true)
             if !store.toast.isEmpty {
                 VStack { Spacer()
                     Text(store.toast).font(TripInk.serif(12)).foregroundStyle(TripInk.plainBG)

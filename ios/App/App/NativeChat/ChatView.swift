@@ -1771,6 +1771,7 @@ struct ChatView: View {
         if m.reminderCard != nil { return false }   // 1002 单独一行，上面那串够长了，别再让编译器算超时
         if m.embroideryCard != nil { return false }
         if m.locationCard != nil { return false }   // 1008 位置卡
+        if m.footnoteCard != nil || m.footprintCard != nil { return false }   // 1206 足迹的纸条卡 / 路线卡
         if m.sceneCard != nil { return false }      // 1117 那几场卡
         if m.kitchenCard != nil { return false }    // 1118 晴岛厨房卡
         if m.barCard != nil { return false }        // 1118 晴岛调酒卡
@@ -4869,6 +4870,12 @@ struct MessageRow: View {
                                 .font(.system(size: 10))
                                 .foregroundColor(.secondary)
                         }
+                        if msg.offlineAtSend {
+                            // 1206 #7029 她：没网时写的 / 她没网时他说的，有网才补发，挂一行跟「睡着时收到」一样的小字
+                            Text("离线ing")
+                                .font(.system(size: 10))
+                                .foregroundColor(.secondary)
+                        }
                         // 1010 #3575 树屋的时间搬到一轮第一条上面了（roundStamp），气泡里这行不再写时间
                         if showTime && !theme.isKakao && !theme.isTreehouse {   // Kakao 的时间贴在气泡旁边（kakaoSideMeta）
                             Text(Self.hm.string(from: msg.date))
@@ -4931,7 +4938,7 @@ struct MessageRow: View {
         let dotsOK = !(theme.isMessages && !showProcessDots)
         // 非 Kakao：跟原来一样（pending / 睡着 / 有时间就画）；Kakao：只有他那排小按钮真露出来才画
         // 1010 #3575：多选 / 重来按钮都搬进长按菜单了——这一行里真有东西才画，不然泡底下白空一截
-        if msg.pending || msg.asleepAtSend { return true }
+        if msg.pending || msg.asleepAtSend || msg.offlineAtSend { return true }
         guard showTime else { return false }
         if theme.isTreehouse {
             // 树屋的时间在一轮第一条上面了：这一行只剩 API 房间他的用量（1010 她：树屋下她的气泡不要已读勾）
@@ -5182,6 +5189,10 @@ struct MessageRow: View {
                     EmbroideryMessageCard(card: embroidery)
                 } else if let loc = msg.locationCard {
                     LocationMessageCard(card: loc, isUser: isUser)   // 1008 位置卡：iMessage 那样的圆角地图卡，跟着说话的人那一边
+                } else if let fn = msg.footnoteCard {
+                    FootnoteMessageCard(card: fn, isUser: isUser)    // 1206 足迹里留的纸条
+                } else if let fp = msg.footprintCard {
+                    FootprintMessageCard(card: fp, isUser: isUser)   // 1206 走完一趟的路线卡
                 } else if let buy = msg.buyCard {
                     // 0907 二期审批卡：她要它「跟他的气泡列在一堆」，所以不居中，走左侧
                     BuyApprovalMessageCard(card: buy, theme: cardTheme)

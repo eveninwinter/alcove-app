@@ -256,6 +256,29 @@ final class ChatStore: ObservableObject {
     func start() {
         AppDiag.mark("store:start\(pollTask == nil ? "" : "（已经在跑）")")
         guard pollTask == nil else { return }
+        // 1206 #7029 离线补发：排进来时聊天页先画一条（按写下的时间、挂「离线ing」、带小钟），补发成功拿服务器那条换掉
+        OfflineOutbox.shared.onQueued = { [weak self] it in
+            guard let self, var m = ChatMessage(json: ["ts": it.ts, "role": "user", "text": it.text, "source": "alcove",
+                                                         "offline": it.offline ? 1 : 0]) else { return }
+            m.pending = true
+            self.messages.append(m)
+        }
+        OfflineOutbox.shared.onFlushed = { [weak self] recs, sent in
+            guard let self else { return }
+            let landed = recs.compactMap(ChatMessage.init(json:))
+            for (i, it) in sent.enumerated() {
+                guard let idx = self.messages.lastIndex(where: { $0.pending && $0.role == "user" && $0.ts == it.ts }) else { continue }
+                var t = Transaction(); t.disablesAnimations = true
+                if i < landed.count, landed[i].ts == it.ts {
+                    var rec = landed[i]; rec.offlineAtSend = it.offline
+                    withTransaction(t) { self.messages[idx] = rec }
+                } else {
+                    withTransaction(t) { self.messages[idx].pending = false }
+                }
+            }
+            self.optimisticTyping()
+        }
+        NetWatch.shared.touch()
         pollTask = Task { [weak self] in
             await self?.refreshHerAsleep()
             AppDiag.mark("herAsleep:done")
@@ -322,6 +345,7 @@ final class ChatStore: ObservableObject {
     func sendHold(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if !AlcoveAPI.isSideRoom && !NetWatch.shared.online { queueOffline(trimmed); return }
         let local = ChatMessage(localText: trimmed)
         messages.append(local)
         let gen = heldGen
@@ -958,6 +982,7 @@ final class ChatStore: ObservableObject {
             }
         } catch {
             if !connectionError { connectionError = true }
+            NetWatch.shared.noteFailure(error)   // 1206 #7029 轮询断了＝她可能没网了，记下断网那一刻
         }
     }
 
@@ -1064,7 +1089,8 @@ final class ChatStore: ObservableObject {
                 // 字一个没变，原来这里不换，时间戳那行就一直空着。思绪 / 原生思考 / 工具记录有变化也换（一轮也就补这一次）
                 let procChanged = out[idx].thinking != rec.thinking || out[idx].nativeThinking != rec.nativeThinking
                     || out[idx].activity.count != rec.activity.count || out[idx].segments.count != rec.segments.count
-                if !isHidden(rec), out[idx].text != rec.text || out[idx].inlineImages != rec.inlineImages || procChanged { out[idx] = rec }
+                if !isHidden(rec), out[idx].text != rec.text || out[idx].inlineImages != rec.inlineImages || procChanged
+                    || out[idx].offlineAtSend != rec.offlineAtSend { out[idx] = rec }
                 continue
             }
             // 0819 她报的：发一张图出来两张。乐观插入用的是本地时间戳，
@@ -1128,6 +1154,7 @@ final class ChatStore: ObservableObject {
     func sendText(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if !AlcoveAPI.isSideRoom && !NetWatch.shared.online { queueOffline(trimmed); return }
         wakeHerLocally()
         let local = ChatMessage(localText: trimmed)
         messages.append(local)
@@ -1148,9 +1175,22 @@ final class ChatStore: ObservableObject {
                 if let h = try? await AlcoveAPI.heldCount() { heldCount = h }
             } catch {
                 connectionError = true
-                markFailed([local.uid])
+                if NetWatch.isNetError(error) && !AlcoveAPI.isSideRoom {
+                    // 1206 #7029 发的时候才发现没网：本地这条撤掉，按刚才那一刻排进补发队列（有网自动发、挂「离线ing」）
+                    NetWatch.shared.markOffline()
+                    messages.removeAll { $0.uid == local.uid }
+                    queueOffline(trimmed, at: local.date)
+                } else {
+                    markFailed([local.uid])
+                }
             }
         }
+    }
+
+    /// 1206 #7029 没网时发的话：先按写下的时间画在聊天页（小钟 + 离线ing），有网了 OfflineOutbox 一批补发、只叫他回一次
+    func queueOffline(_ text: String, at date: Date = Date()) {
+        OfflineOutbox.shared.add(OutboxItem(id: UUID().uuidString, kind: "text", text: text,
+                                            ts: FPTime.stamp(date), ref: "", offline: true))
     }
 
     /// Send bubbles already stored by sendHold without manufacturing an extra
@@ -1254,6 +1294,7 @@ final class ChatStore: ObservableObject {
         let items = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard let last = items.last else { return }
         guard items.count > 1 else { sendText(last); return }
+        if !AlcoveAPI.isSideRoom && !NetWatch.shared.online { items.forEach { queueOffline($0) }; return }
         wakeHerLocally()
         let locals = items.map { ChatMessage(localText: $0) }
         messages.append(contentsOf: locals)
@@ -1338,6 +1379,9 @@ final class ChatStore: ObservableObject {
 
     /// 1123 整批换记录（切后台回来、回到最新）时，没发出去的那几条挂回最后，不然一刷新就没了、箭头也没地方点
     private func keepingFailed(_ recs: [ChatMessage]) -> [ChatMessage] {
+        // 1206 #7029 没网时写的还没补发出去：挂回最后（服务器还没有这几条）
+        let landedTs = Set(recs.map(\.ts))
+        let recs = recs + OfflineOutbox.shared.localMessages().filter { !landedTs.contains($0.ts) }
         let failed = messages.filter { $0.sendFailed }
         guard !failed.isEmpty else { return recs }
         let landed = Set(recs.suffix(60).filter { $0.role == "user" }.map(\.text))
