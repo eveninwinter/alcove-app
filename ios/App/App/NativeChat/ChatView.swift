@@ -2659,6 +2659,7 @@ struct ChatView: View {
                 Spacer(minLength: 0)
                 SugarRoundButton(systemName: night ? "sun.max" : "moon", gloss: gloss, on: night) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    UserDefaults.standard.set(false, forKey: AlcoveAppearance.followKey)   // 1207 手动翻了就不跟系统
                     AlcoveAppearance.apply(dark: !AlcoveAppearance.isDark)
                 }
                 Spacer(minLength: 0)

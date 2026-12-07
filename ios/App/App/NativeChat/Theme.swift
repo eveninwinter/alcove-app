@@ -474,6 +474,17 @@ enum AlcoveAppearance {
         MessagesPalette.bump()   // 1002：Kakao 下 themeName 不变，靠这一下让盯着 paletteStamp 的页面重算主题
     }
 
+    /// 1207 #7099–7100 她：照微信那样三格，白天 / 黑夜 / 跟随系统。开着时回前台、每 15 秒对一下手机的深浅，不一样就整屋翻
+    static let followKey = "houseAppearanceFollowSystem"
+    /// 手机系统自己的深浅：窗口被 applyWindowStyle 钉死了，只能看屏幕的
+    static var systemIsDark: Bool { UIScreen.main.traitCollection.userInterfaceStyle == .dark }
+    static func syncWithSystem() {
+        let d = UserDefaults.standard
+        guard d.bool(forKey: followKey) else { return }
+        let dark = systemIsDark
+        if (d.string(forKey: key) != "light") != dark { apply(dark: dark) }
+    }
+
     /// 换皮不换深浅
     static func applyFamily(_ family: String) {
         let d = UserDefaults.standard

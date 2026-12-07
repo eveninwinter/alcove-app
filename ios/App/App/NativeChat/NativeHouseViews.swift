@@ -950,6 +950,7 @@ private struct NativeSettingsView: View {
     @State private var page: Page?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("houseInterfaceAppearance") private var houseAppearance = "dark"
+    @AppStorage(AlcoveAppearance.followKey) private var followSystem = false   // 1207 #7100 第三格：跟随系统
     @AppStorage("assistantName") private var assistantName = "陈璟"
     @AppStorage("showClawdPet") private var showClawdPet = true   // 1009 聊天页小螃蟹开关
     @AppStorage("thShowUserAvatar") private var thShowUserAvatar = true   // 1203 她：每轮第一条上面她的头像要不要
@@ -1586,11 +1587,12 @@ private struct NativeSettingsView: View {
                 // 0925 她要的：「气泡与文字」并进外观页，不能乱。只跟当前主题有关的设置才露面
                 // （信息主题才有气泡颜色，Kakao 才有主题包）；预览钉在上面 settingsControls 里
                 if page == .appearance { section("白天 / 黑夜") {
-                    Picker("全屋", selection: appearanceBinding) {
-                        Text("白天").tag(false)
-                        Text("黑夜").tag(true)
+                    Picker("全屋", selection: appearanceChoice) {
+                        Text("白天").tag("light")
+                        Text("黑夜").tag("dark")
+                        Text("跟随系统").tag("system")
                     }.pickerStyle(.segmented)
-                    Text("整个 app 一起翻，不跟手机的深色模式走")
+                    Text(followSystem ? "整个 app 跟着手机的深色模式一起翻" : "整个 app 一起翻，不跟手机的深色模式走")
                         .font(.system(size: 10.5)).foregroundColor(theme.textLight)
                 } }
                 // 0925：玻璃删了，纸页 / 信息 / Kakao 三个按钮一排；选了 Kakao 下面才出主题包格子和头像开关
@@ -2264,6 +2266,13 @@ private struct NativeSettingsView: View {
             AlcoveAppearance.apply(dark: dark)
             houseAppearance = dark ? "dark" : "light"
             themeName = AlcoveAppearance.themeName(family: themeFamily, dark: dark)
+        })
+    }
+    // 1207 #7100 她：照微信那样三格。点白天 / 黑夜＝手动、不跟系统；点跟随系统＝马上按手机现在的翻，以后跟着手机走
+    private var appearanceChoice: Binding<String> {
+        Binding(get: { followSystem ? "system" : (houseAppearance != "light" ? "dark" : "light") }, set: { v in
+            followSystem = (v == "system")
+            appearanceBinding.wrappedValue = (v == "system") ? AlcoveAppearance.systemIsDark : (v == "dark")
         })
     }
     private func familyChoice(_ title: String, _ sub: String, _ family: String, _ colors: [Color]) -> some View {
