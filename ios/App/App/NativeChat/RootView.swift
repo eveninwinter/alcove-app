@@ -258,15 +258,9 @@ struct RootView: View {
         // 0928 晚：Kakao 的 named() 恒报白天，上面那句钉成了白天、黑夜开关不认 → 相册白底白字。Kakao 下认全屋开关
         .onAppear {
             AlcoveAppearance.syncWithSystem()   // 1207 #7100 跟随系统：先对一下再钉窗口
+            AlcoveAppearance.watchSystem()      // 1207 #7101 手机一切深浅马上跟
             Self.applyWindowStyle(dark: windowDark)
             Self.clearIconBadge()
-        }
-        .task {
-            // 1207 #7100 跟随系统：手机傍晚自动切深色时 app 正开着，回前台那下抓不到，靠这个 15 秒一对
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-                AlcoveAppearance.syncWithSystem()
-            }
         }
         .onChange(of: windowDark) { dark in Self.applyWindowStyle(dark: dark) }
         .onChange(of: scenePhase) { phase in
