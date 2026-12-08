@@ -87,23 +87,63 @@ final class CallHub: ObservableObject {
     }
 }
 
-/// 吸在屏幕边上的那颗胶囊：微信那个线条电话 + 走动的时长（她 0902 定的：只要这两样）
+/// 收起后浮在屏幕上的那颗胶囊（1208 重做）：白底，左边他的头像，中间通话时长和他此刻的赫兹，
+/// 右边几根跟着他声音跳的竖条。拖动、吸边、点一下回通话页都由外面那扇小窗（FloatingItemWindow）管。
 struct CallPill: View {
     @ObservedObject var session: CallSessionModel
+    private static var avatarCache: (key: Int, img: UIImage?)?
+
+    private var avatar: UIImage? {
+        let raw = UserDefaults.standard.string(forKey: "assistantAvatarDataURL") ?? ""
+        if let c = Self.avatarCache, c.key == raw.hashValue { return c.img }
+        let img = CallView.decodeAvatar(raw)
+        Self.avatarCache = (raw.hashValue, img)
+        return img
+    }
 
     var body: some View {
-        Group {
-            HStack(spacing: 6) {
-                CallGlyph(size: 13, color: .white, down: false)
-                Text(String(format: "%02d:%02d", session.seconds / 60, session.seconds % 60))
-                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white)
+        TimelineView(.animation(minimumInterval: 1.0 / 12, paused: !session.speaking)) { tl in
+            let v = session.voiceNow()
+            let t = tl.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 10) {
+                Group {
+                    if let img = avatar {
+                        Image(uiImage: img).resizable().scaledToFill()
+                    } else {
+                        CallAvatar(name: "C", size: 38)
+                    }
+                }
+                .frame(width: 38, height: 38)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(CallSkin.accent.opacity(session.speaking ? 0.85 : 0.4), lineWidth: 1.5)
+                    .padding(-4))
+                .padding(.leading, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(String(format: "%02d : %02d", session.seconds / 60, session.seconds % 60))
+                        .font(.custom("CormorantGaramondItalic-MediumItalic", size: 17))
+                        .foregroundColor(CallSkin.ink)
+                        .monospacedDigit()
+                    Text(v.hz > 0 ? "\(v.hz) HZ" : "— HZ")
+                        .font(.system(size: 9.5))
+                        .tracking(1.8)
+                        .foregroundColor(CallSkin.inkDim)
+                }
+                .frame(width: 58, alignment: .leading)
+                HStack(spacing: 2.5) {
+                    ForEach(0..<6, id: \.self) { i in
+                        Capsule()
+                            .fill(CallSkin.hangup)
+                            .frame(width: 2.5, height: Self.barHeight(i, t: t, level: v.level))
+                    }
+                }
+                .frame(height: 20)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(session.speaking ? CallSkin.accent : CallSkin.pillGreen))
-            .overlay(Capsule().stroke(.white.opacity(0.55), lineWidth: 1))
-            .shadow(color: CallSkin.ink.opacity(0.28), radius: 6, y: 3)
+            .padding(.leading, 7)
+            .padding(.trailing, 14)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(Color.white))
+            .overlay(Capsule().stroke(CallSkin.roseLine.opacity(0.7), lineWidth: 1))
+            .shadow(color: CallSkin.ink.opacity(0.18), radius: 10, y: 5)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("返回通话")
@@ -111,6 +151,13 @@ struct CallPill: View {
         .accessibilityAction {
             NotificationCenter.default.post(name: .alcoveCallRestore, object: nil)
         }
+    }
+
+    /// 他没在说：几根矮矮的点；在说：高低跟着响度起伏
+    static func barHeight(_ i: Int, t: Double, level: Double) -> CGFloat {
+        guard level > 0.02 else { return 4 }
+        let wob = abs(sin(t * 6.3 + Double(i) * 1.1) * cos(t * 2.1 + Double(i) * 0.5))
+        return CGFloat(4 + 16 * level * (0.35 + 0.65 * wob))
     }
 }
 
@@ -126,18 +173,23 @@ enum CallSkin {
     static let dot      = hex(0xDCD5D8)   // 波点
     static let panel    = hex(0xFBF8F9)   // 气泡底（他）
     static let mine     = hex(0xF2DCE0)   // 气泡底（她）·藕粉
-    static let ink      = hex(0x585F6E)
-    static let inkDim   = hex(0x9A93A0)
+    static let ink      = hex(0x5A403E)   // 可可棕：字、深色键
+    static let inkDim   = hex(0x9C8581)
     static let line     = hex(0xE4DDE0)
-    static let hangup   = hex(0xC97F86)
-    static let accent   = hex(0xB08A94)
+    static let hangup   = hex(0xC4868F)   // 灰玫瑰（壁纸里蝴蝶结、屋顶那种）
+    static let accent   = hex(0xB98C92)
+    static let cocoa    = hex(0x6B4F4C)   // 开着的键
+    static let rose     = hex(0x9A6A70)   // 她那句的字
+    static let roseLine = hex(0xD9BFC3)
+    static let zhInk    = hex(0x7D6662)
     static let pillGreen = hex(0x5FB878)  // 缩小后那颗胶囊：微信通话绿
     // 0911 通话页换成她发的雨夜壁纸（深蓝黑），上面的字和键改用这一组；
     // 0912 通话记录弹窗也换到壁纸上，一起用这组（上面那组白瓷色现在只剩阴影色、电话线条图标默认色这些零碎在用）
-    static let onWall    = Color.white
-    static let onWallDim = Color.white.opacity(0.62)
-    static let glass     = Color.white.opacity(0.16)   // 平时的键：半透明玻璃圆
-    static let glassLine = Color.white.opacity(0.32)
+    // 1208 通话页换成白色小熊壁纸（糊两成），上面的字改可可棕、键改白底
+    static let onWall    = hex(0x5A403E)
+    static let onWallDim = hex(0x9C8581)
+    static let glass     = Color.white.opacity(0.82)
+    static let glassLine = hex(0x5A403E).opacity(0.10)
 }
 
 /// 白瓷上那层波点。自己画一份不借棋牌室那个——那边跟着日夜开关走，
@@ -247,7 +299,9 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
 
     private var callID = ""
     /// 已经念过的（按通话记录的行号）。反复取记录不会把念过的再念一遍
-    private var playedIDs: Set<Int> = []
+    private(set) var playedIDs: Set<Int> = []
+    /// 他上一次出声的赫兹：字与字之间没声的那几十毫秒别让数字掉成 0
+    private var lastHz = 0
     /// 提前下好的配音。合成在服务端已经做完，这边把下载也提前做掉
     private var audioCache: [Int: Data] = [:]
     private var downloading: Set<Int> = []
@@ -422,6 +476,7 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         playedIDs.insert(next.id)
         audioCache[next.id] = nil
         p.delegate = self
+        p.isMeteringEnabled = true      // 后台的音高表还没回来时，dB 先用播放器自己的电平
         player = p
         speaking = true
         playingID = next.id
@@ -617,6 +672,38 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         catch { NSLog("call speaker: override failed \(error.localizedDescription)") }
     }
 
+    // MARK: 他此刻的声音（通话页的赫兹、dB、头像外那圈声波、悬浮胶囊都读这个）
+
+    struct VoiceNow {
+        var hz: Int          // 0＝还没量到
+        var db: Double?      // nil＝没在说
+        var level: Double    // 0~1，给声波用
+    }
+
+    /// 按念到第几秒去他那段的音高表（后台每 50 毫秒一格）里取
+    func voiceNow() -> VoiceNow {
+        guard let p = player, p.isPlaying, let pid = playingID,
+              let t = turns.first(where: { $0.id == pid }) else {
+            return VoiceNow(hz: lastHz, db: nil, level: 0)
+        }
+        var db: Double
+        if !t.lv.isEmpty {
+            let x = p.currentTime / t.hop
+            let i = min(max(Int(x), 0), t.lv.count - 1)
+            let j = min(i + 1, t.lv.count - 1)
+            let f = x - Double(i)
+            db = t.lv[i] * (1 - f) + t.lv[j] * f
+            let hz = t.f0.isEmpty ? 0 : t.f0[min(i, t.f0.count - 1)]
+            if hz > 0 { lastHz = hz }
+        } else {
+            p.updateMeters()
+            db = Double(p.averagePower(forChannel: 0))
+        }
+        db = max(db, -60)
+        let level = min(max((db + 50) / 38, 0), 1)
+        return VoiceNow(hz: lastHz, db: db, level: level)
+    }
+
     // MARK: 当下那一段
 
     /// 0911 她要的：通话页只显示当下这一段。他正在念 → 念的那句；
@@ -808,11 +895,11 @@ struct CallTurnBubble: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(turn.text)
                     .font(.system(size: 14.5))
-                    .foregroundColor(CallSkin.onWall)
+                    .foregroundColor(turn.isMine ? CallSkin.rose : CallSkin.onWall)
                 if !turn.isMine && !turn.zh.isEmpty {
                     // 0927 她要的：上面英文、下面小字中文，中间一道浅色细线
                     Rectangle()
-                        .fill(Color.white.opacity(0.22))
+                        .fill(CallSkin.roseLine)
                         .frame(height: 0.6)
                         .padding(.vertical, 2)
                     Text(turn.zh)
@@ -823,9 +910,9 @@ struct CallTurnBubble: View {
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 13).padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(turn.isMine ? CallSkin.accent.opacity(0.45) : CallSkin.glass))
+                .fill(turn.isMine ? Color.white : Color.white.opacity(0.5)))
             .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .stroke(highlighted ? Color.white.opacity(0.75) : CallSkin.glassLine,
+                .stroke(highlighted ? CallSkin.accent : CallSkin.glassLine,
                         lineWidth: highlighted ? 1.4 : 1))
             .animation(.easeInOut(duration: 0.25), value: highlighted)
             if let tone = turn.toneLabel {
@@ -896,7 +983,7 @@ struct CallLogSheet: View {
         ZStack {
             // 0912：换成通话页那张雨夜壁纸，压一层淡黑，气泡里的白字才看得清
             CallWallpaper()
-            Color.black.opacity(0.35).ignoresSafeArea()
+            Color.white.opacity(0.25).ignoresSafeArea()
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -918,7 +1005,7 @@ struct CallLogSheet: View {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 11) {
                         if loading {
-                            ProgressView().tint(.white).padding(.top, 34)
+                            ProgressView().tint(CallSkin.ink).padding(.top, 34)
                         } else if turns.isEmpty {
                             Text("这一通没说上话")
                                 .font(.system(size: 12.5))
@@ -1048,9 +1135,10 @@ struct CallView: View {
                     session.toggleCamera()
                 }
                 .accessibilityLabel(session.camera.isOn ? "关镜头" : "开镜头")
-                Text(String(format: "%02d:%02d", session.seconds / 60, session.seconds % 60))
-                    .font(.system(size: 14, design: .monospaced))
-                    .foregroundColor(CallSkin.onWall)
+                Text(String(format: "%02d : %02d", session.seconds / 60, session.seconds % 60))
+                    .font(.custom("CormorantGaramond-Medium", size: 18))
+                    .tracking(1.5)
+                    .foregroundColor(CallSkin.inkDim)
                     .padding(.leading, 6)
                     .padding(.trailing, 20)
             }
@@ -1068,10 +1156,10 @@ struct CallView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(on ? CallSkin.ink : CallSkin.onWall)
+                .foregroundColor(on ? .white : CallSkin.cocoa)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(on ? Color.white : CallSkin.glass))
-                .overlay(Circle().stroke(CallSkin.glassLine, lineWidth: on ? 0 : 1))
+                .background(Circle().fill(on ? CallSkin.cocoa : Color.white))
+                .shadow(color: CallSkin.ink.opacity(0.12), radius: 6, y: 3)
         }
         .buttonStyle(.plain)
     }
@@ -1112,8 +1200,8 @@ struct CallView: View {
                 let pos = big ? CGPoint(x: full.width / 2, y: full.height / 2)
                               : tileCenter(full: full, safe: safe)
                 CallCameraPreview(session: session.cam.session)
-                    // 铺满时压一层淡黑，上面的白字才看得清
-                    .overlay(Color.black.opacity(big ? 0.3 : 0).allowsHitTesting(false))
+                    // 铺满时压一层淡白，上面的可可色字才看得清
+                    .overlay(Color.white.opacity(big ? 0.35 : 0).allowsHitTesting(false))
                     .overlay(Color.white.opacity(pinFlash ? 0.6 : 0).allowsHitTesting(false))
                     .overlay(alignment: .topLeading) {
                         if !big && session.pinnedCount > 0 { pinBadge }
@@ -1247,7 +1335,7 @@ struct CallView: View {
         .buttonStyle(.plain)
     }
 
-    private static func decodeAvatar(_ dataURL: String) -> UIImage? {
+    static func decodeAvatar(_ dataURL: String) -> UIImage? {
         guard !dataURL.isEmpty else { return nil }
         let parts = dataURL.split(separator: ",", maxSplits: 1)
         let b64 = parts.count == 2 ? String(parts[1]) : dataURL
@@ -1255,82 +1343,122 @@ struct CallView: View {
         return UIImage(data: data)
     }
 
-    // MARK: 上面：他的头像 + 名字 + 状态 + 声音竖条
+    // MARK: 上面：一行排完——左边头像（外面一圈声波）、名字和状态，右边赫兹和 dB
 
     private var header: some View {
-        VStack(spacing: 10) {
-            hisAvatar
-                .padding(.top, 50)   // 0927：中间要放整通对话，头部整体收小一点（76 → 50）
-            Text(hisName)
-                .font(.system(size: 22, weight: .semibold, design: .serif))
-                .foregroundColor(CallSkin.onWall)
-            Text(session.line)
-                .font(.system(size: 13))
-                .foregroundColor(CallSkin.onWallDim)
-            CallVoiceBars(active: session.speaking || session.recording)
-                .padding(.top, 8)
+        HStack(spacing: 0) {
+            ZStack {
+                CallVoiceHalo(session: session)
+                    .frame(width: 104, height: 104)
+                hisAvatar
+            }
+            .frame(width: 58, height: 58)
+            .padding(.leading, 14)
+            .padding(.trailing, 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(hisName)
+                    .font(.custom("CormorantGaramondItalic-MediumItalic", size: 27))
+                    .foregroundColor(CallSkin.ink)
+                    .lineLimit(1)
+                Text(session.line)
+                    .font(.system(size: 10.5))
+                    .tracking(2.4)
+                    .foregroundColor(CallSkin.inkDim)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            CallVoiceMeter(session: session)
         }
+        .padding(.horizontal, 28)
+        .padding(.top, 52)
     }
 
+    /// 他的头像：没有框，只一层软影子
     private var hisAvatar: some View {
         Group {
             if let img = avatar {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 68, height: 68)   // 0912 她要缩小一点：118 → 92；0927 给对话让地方 → 68
+                    .frame(width: 58, height: 58)
                     .clipShape(Circle())
-                    .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1.5))
             } else {
-                CallAvatar(name: hisName, size: 68, active: session.speaking)
+                CallAvatar(name: hisName, size: 58, active: session.speaking)
             }
         }
-        .overlay(Circle()
-            .stroke(CallSkin.accent.opacity(session.speaking ? 0.85 : 0), lineWidth: 2.5)
-            .padding(-5))
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-        .animation(.easeInOut(duration: 0.25), value: session.speaking)
+        .shadow(color: CallSkin.ink.opacity(0.18), radius: 8, y: 4)
     }
 
-    // MARK: 中间：这一通的对话（0927 改）
+    // MARK: 中间：这一通的对话，像歌词一样念到哪亮到哪
 
-    /// 0927 她要的：原来只显示当下那一段，他分几段说时前面的就看不见了、期盼值还会单独冒一段。
-    /// 改成他左她右的对话，能上下滑；新的一句出来时她在底部就跟着滑，翻上去看就不打扰。
-    /// 他那段：上面英文、细线、下面小字中文（CallTurnBubble）；正在念的那段描亮。
+    /// 连着同一个人说的几段并成一块。他那块：英文一整段，念过的淡、正在念的最亮、没念到的更淡；
+    /// 中文翻译整段在下面，一开口就全露出来。她那块：右边白色小气泡、灰玫瑰色字。
+    private struct TalkBlock: Identifiable {
+        let id: Int
+        let mine: Bool
+        let turns: [CallTurn]
+    }
+
+    private var blocks: [TalkBlock] {
+        var out: [TalkBlock] = []
+        for t in session.turns {
+            if let last = out.last, last.mine == t.isMine {
+                out[out.count - 1] = TalkBlock(id: last.id, mine: last.mine, turns: last.turns + [t])
+            } else {
+                out.append(TalkBlock(id: t.id, mine: t.isMine, turns: [t]))
+            }
+        }
+        return out
+    }
+
     private var transcript: some View {
-        ScrollViewReader { proxy in
+        let all = blocks
+        let liveID = all.last(where: { !$0.mine })?.id
+        return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 12) {
-                    if session.shownTurns.isEmpty && !session.recording {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if all.isEmpty && !session.recording {
                         Text("说话或打字就开始")
-                            .font(.system(size: 14, design: .serif))
-                            .foregroundColor(CallSkin.onWallDim)
+                            .font(.custom("CormorantGaramondItalic-MediumItalic", size: 16))
+                            .foregroundColor(CallSkin.inkDim)
+                            .frame(maxWidth: .infinity)
                             .padding(.top, 30)
                     }
-                    ForEach(session.shownTurns) { t in
-                        CallTurnBubble(turn: t, highlighted: t.id == session.playingID)
-                            .id(t.id)
+                    ForEach(all) { b in
+                        Group {
+                            if b.mine {
+                                herBlock(b)
+                            } else {
+                                hisBlock(b, live: b.id == liveID)
+                            }
+                        }
+                        .id(b.id)
                     }
                     if session.recording {
-                        Text("在听你说…")
-                            .font(.system(size: 13.5))
-                            .foregroundColor(CallSkin.onWallDim)
+                        Text(talkLifted ? "松开就发给他" : "在听你说…")
+                            .font(.system(size: 13))
+                            .foregroundColor(CallSkin.rose)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     Color.clear.frame(height: 1).id("callTail")
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 22)
             }
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                         .init(color: .black, location: 0.07),
+                                         .init(color: .black, location: 0.93),
+                                         .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
             .onScrollGeometryChange(for: Bool.self) { g in
                 g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 80
             } action: { _, near in
                 if near != nearBottom { nearBottom = near }
             }
             .onAppear { proxy.scrollTo("callTail", anchor: .bottom) }
-            .onChange(of: session.shownTurns.count) { _ in
+            .onChange(of: session.turns.count) { _ in
                 guard nearBottom else { return }
-                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("callTail", anchor: .bottom) }
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("callTail", anchor: .bottom) }
             }
             .onChange(of: session.recording) { rec in
                 guard rec else { return }
@@ -1347,23 +1475,75 @@ struct CallView: View {
         .frame(maxHeight: .infinity)
     }
 
+    private func herBlock(_ b: TalkBlock) -> some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 64)
+            Text(b.turns.map(\.text).joined(separator: " "))
+                .font(.system(size: 14))
+                .lineSpacing(3)
+                .foregroundColor(CallSkin.rose)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 9)
+                .background(UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16,
+                                                   bottomTrailingRadius: 4, topTrailingRadius: 16,
+                                                   style: .continuous)
+                    .fill(Color.white))
+                .shadow(color: CallSkin.ink.opacity(0.08), radius: 8, y: 3)
+        }
+    }
+
+    /// 他这一段在这一块里该多亮：念过 0.38、正在念 1、还没念到 0.18；前面的块整块统一
+    private func segOpacity(_ t: CallTurn, live: Bool) -> Double {
+        guard live else { return 1 }
+        if t.id == session.playingID { return 1 }
+        return session.playedIDs.contains(t.id) ? 0.38 : 0.18
+    }
+
+    /// live＝他最新这一块：按念的进度一段段亮。前面的块整块淡下去、字小一号
+    private func hisBlock(_ b: TalkBlock, live: Bool) -> some View {
+        let zh = b.turns.map(\.zh).filter { !$0.isEmpty }.joined()
+        var en = Text("")
+        for (k, t) in b.turns.enumerated() {
+            let piece = t.text + (k < b.turns.count - 1 ? " " : "")
+            en = en + Text(piece).foregroundColor(CallSkin.ink.opacity(segOpacity(t, live: live)))
+        }
+        return VStack(alignment: .leading, spacing: live ? 12 : 6) {
+            en
+                .font(.custom("CormorantGaramond-Medium", size: live ? 18 : 15))
+                .lineSpacing(live ? 5 : 3)
+                .animation(.easeInOut(duration: 0.45), value: session.playingID)
+            if !zh.isEmpty {
+                Text(zh)
+                    .font(.system(size: live ? 13.5 : 12))
+                    .lineSpacing(live ? 6 : 4)
+                    .foregroundColor(CallSkin.zhInk)
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(CallSkin.roseLine).frame(width: 1.5)
+                    }
+            }
+        }
+        .opacity(live ? 1 : 0.45)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: 最底下：打字框（0927）
 
-    /// 跟主聊天页的打字框一个大小：胶囊玻璃、单行起、最多长到 4 行，有字才出发送键
+    /// 白色胶囊，单行起、最多长到 4 行，有字才出发送键
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("", text: $draft, prompt: Text("想说的话，也可以打字").foregroundColor(CallSkin.onWallDim),
+            TextField("", text: $draft,
+                      prompt: Text("想说的话，也可以打字").foregroundColor(CallSkin.inkDim.opacity(0.8)),
                       axis: .vertical)
                 .lineLimit(1...4)
-                .font(.system(size: 16))
-                .foregroundColor(CallSkin.onWall)
-                .tint(.white)
+                .font(.system(size: 15))
+                .foregroundColor(CallSkin.ink)
+                .tint(CallSkin.cocoa)
                 .focused($typing)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(CallSkin.glass))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(CallSkin.glassLine, lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color.white.opacity(0.82)))
             if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
                     let text = draft
@@ -1374,10 +1554,10 @@ struct CallView: View {
                     }
                 } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(CallSkin.ink)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(Color.white))
+                        .background(Circle().fill(CallSkin.cocoa))
                 }
                 .buttonStyle(.plain)
                 .disabled(session.busy)
@@ -1385,11 +1565,11 @@ struct CallView: View {
             }
         }
         .animation(.easeInOut(duration: 0.15), value: draft.isEmpty)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 28)
         .padding(.bottom, 10)
     }
 
-    // MARK: 下面：按住说 + 挂断 + 扬声器
+    // MARK: 下面：按住说 + 挂断 + 扬声器（三等分，挂断正好在屏幕正中）
 
     private var controls: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -1398,43 +1578,49 @@ struct CallView: View {
                 micButton
             }
             controlSlot("挂断") { hangupButton }
-            controlSlot(session.speakerOn ? "扬声器已开" : "扬声器已关") { speakerButton }
+            controlSlot("扬声器") { speakerButton }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 10)
-        .padding(.bottom, 14)   // 0927：底下还有打字框，原来的 30 收一点
+        .padding(.horizontal, 28)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
     }
 
     private func controlSlot<Content: View>(_ label: String,
                                             @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 9) {
             content()
-                .frame(height: 76)
+                .frame(height: 64)
             Text(label)
-                .font(.system(size: 12))
-                .foregroundColor(CallSkin.onWallDim)
+                .font(.system(size: 11))
+                .tracking(1.6)
+                .foregroundColor(CallSkin.inkDim)
         }
         .frame(maxWidth: .infinity)
     }
 
-    /// 暗壁纸上的键：平时是半透明玻璃圆 + 白图标，按住说话时填满
-    private var micButton: some View {
+    private static func roundKey(_ fill: Color) -> some View {
         Circle()
-            .fill(talkLifted ? Color.white : (session.recording ? CallSkin.accent : CallSkin.glass))
-            .frame(width: 66, height: 66)
-            .overlay(Circle().stroke(CallSkin.glassLine, lineWidth: 1))
-            .overlay(Image(systemName: talkLifted ? "arrow.up" : "mic.fill")
-                .font(.system(size: 24, weight: talkLifted ? .semibold : .regular))
-                .foregroundColor(talkLifted ? CallSkin.ink : .white))
-            .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-            .scaleEffect(session.recording ? 1.1 : 1)
+            .fill(fill)
+            .frame(width: 58, height: 58)
+            .shadow(color: CallSkin.ink.opacity(0.14), radius: 9, y: 4)
+    }
+
+    /// 平时白底可可话筒；按住变灰玫瑰；往上滑过一截变可可底白箭头＝松手就发
+    private var micButton: some View {
+        let fill: Color = talkLifted ? CallSkin.cocoa : (session.recording ? CallSkin.accent : Color.white)
+        let iconColor: Color = (talkLifted || session.recording) ? .white : CallSkin.cocoa
+        return Self.roundKey(fill)
+            .overlay(Image(systemName: talkLifted ? "arrow.up" : "mic")
+                .font(.system(size: 21, weight: talkLifted ? .semibold : .regular))
+                .foregroundColor(iconColor))
+            .scaleEffect(session.recording ? 1.08 : 1)
             // 按住时头上一个小箭头：往上滑才发
             .overlay(alignment: .top) {
                 if session.recording && !talkLifted {
                     Image(systemName: "chevron.up")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(CallSkin.onWall.opacity(0.85))
-                        .offset(y: -26)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(CallSkin.accent)
+                        .offset(y: -24)
                         .transition(.opacity)
                 }
             }
@@ -1457,30 +1643,112 @@ struct CallView: View {
         Button {
             session.end()
         } label: {
-            Circle()
-                .fill(CallSkin.hangup)
-                .frame(width: 74, height: 74)
-                .overlay(CallGlyph(size: 26, color: .white, down: true))
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+            Self.roundKey(CallSkin.hangup)
+                .overlay(CallGlyph(size: 22, color: .white, down: true))
         }
         .buttonStyle(.plain)
     }
 
-    /// 开着：白底深喇叭（亮起来）；关着：半透明玻璃 + 白喇叭。一眼分得清是开是关
+    /// 开着：可可底白喇叭；关着：白底可可喇叭
     private var speakerButton: some View {
         Button {
             session.toggleSpeaker()
         } label: {
-            Circle()
-                .fill(session.speakerOn ? Color.white : CallSkin.glass)
-                .frame(width: 66, height: 66)
-                .overlay(Circle().stroke(CallSkin.glassLine, lineWidth: session.speakerOn ? 0 : 1))
+            Self.roundKey(session.speakerOn ? CallSkin.cocoa : Color.white)
                 .overlay(Image(systemName: session.speakerOn ? "speaker.wave.2.fill" : "speaker.fill")
-                    .font(.system(size: 22))
-                    .foregroundColor(session.speakerOn ? CallSkin.ink : .white))
-                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+                    .font(.system(size: 19))
+                    .foregroundColor(session.speakerOn ? .white : CallSkin.cocoa))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 1208 头像外那圈声波 / 右边的赫兹和 dB
+
+/// 头像外两层半透明灰玫瑰软圈＋两道细波浪线，像水纹一样晃。
+/// 他声音高，圈上的起伏就密、转得快；声音大，圈往外鼓得多；不说话就静成淡淡的圈。
+struct CallVoiceHalo: View {
+    @ObservedObject var session: CallSessionModel
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !session.speaking)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            let v = session.voiceNow()
+            Canvas { ctx, size in
+                Self.draw(&ctx, size: size, t: t, hz: v.hz, level: v.level)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// 按 100 见方的设计稿画，跟效果图 k 版同一组半径和颜色
+    static func draw(_ ctx: inout GraphicsContext, size: CGSize, t: Double, hz: Int, level: Double) {
+        let u = min(size.width, size.height) / 100
+        let c = CGPoint(x: size.width / 2, y: size.height / 2)
+        let h = Double(hz > 0 ? hz : 100)
+        let k = Double(min(max(Int((h - 60) / 25) + 3, 3), 7))   // 起伏的峰数：赫兹越高越密
+        let spin = t * (0.25 + h / 260)                          // 转速也跟赫兹
+        let amp = CGFloat(0.6 + 3.4 * level) * u                 // 鼓出去多少跟响度
+        ctx.drawLayer { l in
+            l.addFilter(.blur(radius: 0.9 * u))
+            l.fill(blob(c, 42 * u, amp, k, spin, k + 2, -spin * 1.3),
+                   with: .color(CallSkin.hex(0xC9A3A8).opacity(0.42)))
+            l.fill(blob(c, 39 * u, amp * 0.75, k + 1, -spin * 0.8 + 2.1, k + 3, spin + 0.3),
+                   with: .color(CallSkin.accent.opacity(0.36)))
+            l.fill(blob(c, 36.5 * u, amp * 0.5, k + 2, spin * 1.2 + 1, k, 2.6),
+                   with: .color(Color.white.opacity(0.65)))
+        }
+        // 最外那道细线她要淡一点
+        ctx.stroke(blob(c, 44 * u, amp * 0.9, k + 1, -spin + 0.9, k + 3, spin * 0.7 + 2.2),
+                   with: .color(CallSkin.accent.opacity(0.3)), lineWidth: 0.75 * u)
+        ctx.stroke(blob(c, 40.5 * u, amp * 0.7, k + 2, spin * 1.1 + 2.4, k, -spin + 0.6),
+                   with: .color(CallSkin.accent.opacity(0.4)), lineWidth: 0.6 * u)
+    }
+
+    /// 一圈带起伏的闭合曲线：半径 r 上叠两组正弦（峰数 k、k2，相位 ph、ph2）
+    static func blob(_ c: CGPoint, _ r: CGFloat, _ a: CGFloat,
+                     _ k: Double, _ ph: Double, _ k2: Double, _ ph2: Double) -> Path {
+        var p = Path()
+        let n = 120
+        for i in 0...n {
+            let th = Double(i) / Double(n) * 2 * Double.pi
+            let wob = sin(k * th + ph) + 0.45 * sin(k2 * th + ph2)
+            let rr = r + a * CGFloat(wob)
+            let pt = CGPoint(x: c.x + rr * CGFloat(cos(th)), y: c.y + rr * CGFloat(sin(th)))
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// 右边那块读数：大号斜体赫兹，下面一行 dB。他没在说就留着上一个数，dB 变成一道横
+struct CallVoiceMeter: View {
+    @ObservedObject var session: CallSessionModel
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 10, paused: !session.speaking)) { _ in
+            let v = session.voiceNow()
+            VStack(alignment: .trailing, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(v.hz > 0 ? "\(v.hz)" : "—")
+                        .font(.custom("CormorantGaramondItalic-MediumItalic", size: 32))
+                        .foregroundColor(CallSkin.ink)
+                        .monospacedDigit()
+                    Text("Hz")
+                        .font(.custom("CormorantGaramondItalic-MediumItalic", size: 15))
+                        .foregroundColor(CallSkin.inkDim)
+                }
+                Text(Self.dbText(v.db))
+                    .font(.custom("CormorantGaramondItalic-MediumItalic", size: 14))
+                    .foregroundColor(CallSkin.ink.opacity(0.8))
+            }
+        }
+    }
+
+    static func dbText(_ db: Double?) -> String {
+        guard let db else { return "— dB" }
+        return "−" + String(format: "%.0f", abs(db)) + " dB"
     }
 }
 
@@ -1518,7 +1786,7 @@ struct CallVoiceBars: View {
 /// 图在 MistSplash 文件夹里：那是工程里整个打包的文件夹，往里放文件不用登记工程文件。
 enum CallWallpaperAsset {
     static let image: UIImage? = Bundle.main
-        .path(forResource: "call-wallpaper", ofType: "jpg", inDirectory: "MistSplash")
+        .path(forResource: "call-wallpaper-bears", ofType: "jpg", inDirectory: "MistSplash")
         .flatMap(UIImage.init(contentsOfFile:))
 }
 
@@ -1526,12 +1794,14 @@ struct CallWallpaper: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                Color.black
+                Color.white
                 if let img = CallWallpaperAsset.image {
+                    // 她要的“虚化两成”：糊一层，小熊轮廓还认得出
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
                         .frame(width: geometry.size.width, height: geometry.size.height)
+                        .blur(radius: 5, opaque: true)
                         .clipped()
                 }
             }

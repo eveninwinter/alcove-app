@@ -476,6 +476,10 @@ struct CallTurn: Identifiable, Equatable {
     var zh: String = ""
     /// 1202 #6721 视频通话：他这句末尾写了 ⟪看一眼⟫，app 念完这句再拍一下送回去
     var peek: Bool = false
+    /// 1208 他这段配音每 hop 秒一格的音高（赫兹，没出声记 0）和响度（dBFS），后台合成完配音才补上
+    var f0: [Int] = []
+    var lv: [Double] = []
+    var hop: Double = 0.05
 
     var isMine: Bool { role == "user" }
 
@@ -503,6 +507,9 @@ struct CallTurn: Identifiable, Equatable {
                 self.zh = z.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             self.peek = ex["peek"] as? Bool ?? false
+            if let a = ex["f0"] as? [NSNumber] { self.f0 = a.map(\.intValue) }
+            if let a = ex["lv"] as? [NSNumber] { self.lv = a.map(\.doubleValue) }
+            if let h = (ex["hop"] as? NSNumber)?.doubleValue, h > 0 { self.hop = h }
         }
     }
 }
