@@ -8611,6 +8611,7 @@ private struct NativeStudioView: View {
     @State private var showSearch = false
     @State private var historyMode = false
     @State private var jumping = false
+    @State private var studioFar = false   // 1208 #7106 离最底超过一整屏（跟主聊天 farFromTail 同一个门槛）
     @State private var scrollRequest: Int?
     @State private var flashID: Int?
     @Environment(\.dismiss) private var dismiss
@@ -8784,6 +8785,13 @@ private struct NativeStudioView: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .clipped()
+                // 1208 #7106 她：工作室也要主聊天那颗一键下滑。门槛照主聊天：离最底超过一整屏才算翻远了
+                .onScrollGeometryChange(for: Bool.self) { g in
+                    let distance = g.contentSize.height - (g.contentOffset.y + g.containerSize.height + g.contentInsets.top)
+                    return distance > g.containerSize.height
+                } action: { _, far in
+                    if far != studioFar { withAnimation(.easeOut(duration: 0.2)) { studioFar = far } }
+                }
                 // 0904 她报的「工作室键盘下不去，只有发一条才收」：往下滑列表跟手收，点列表任何地方也收
                 .scrollDismissesKeyboard(.interactively)
                 // 1003 她报的「一复制你的消息，选中的字一秒就没了」：原来这里叫「当前第一响应者」全体退下，
@@ -8809,6 +8817,25 @@ private struct NativeStudioView: View {
                         }
                         .buttonStyle(.plain)
                         .padding(.bottom, 10)
+                    }
+                }
+                // 1208 #7106 跟主聊天天使主题那颗一样：右下角玻璃小椭圆＋向下箭头，点了滑回最底下（翻历史时上面那颗「回到最新」管）
+                .overlay(alignment: .bottomTrailing) {
+                    if studioFar && !historyMode {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("studio-tail", anchor: .bottom) }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(theme.textDim)
+                                .frame(width: 46, height: 28)
+                                .modifier(TailPillGlassModifier(fallbackTint: theme.glassTint, fallbackBorder: theme.glassBorder))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("回到最新")
+                        .padding(.trailing, 16).padding(.bottom, 12)
+                        .transition(.opacity)
                     }
                 }
             }

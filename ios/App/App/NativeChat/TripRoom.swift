@@ -1027,10 +1027,13 @@ private struct TripPack: View {
 
     private func itemRow(_ it: TripItem) -> some View {
         TripRow {
+            // 1208 #7106 她：打勾很难点到、老点到别的地方。圈还是 15 那么大，能点的范围四周各放 12（约 39×41），外面再收回来，排版不动
             Button { Task { await toggle(it) } } label: {
                 Circle().fill(it.done ? TripInk.ink : Color.clear).overlay(Circle().stroke(TripInk.ink, lineWidth: 0.7)).frame(width: 15, height: 15)
+                    .padding(EdgeInsets(top: 14, leading: 12, bottom: 12, trailing: 12))
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).padding(.top, 2)
+            .buttonStyle(.plain).padding(EdgeInsets(top: -12, leading: -12, bottom: -12, trailing: -12))
             Button { sheet = .item(it.id) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(it.text).font(TripInk.serif(14)).foregroundStyle(it.done ? TripInk.g3 : TripInk.ink).strikethrough(it.done, color: TripInk.g3)

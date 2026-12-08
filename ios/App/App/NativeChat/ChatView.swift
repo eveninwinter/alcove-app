@@ -10839,7 +10839,7 @@ struct MessagesGlassModifier: ViewModifier {
 }
 
 /// 0917「一键到底」小椭圆的玻璃：iOS 26 用原生玻璃（不染色，跟打字框一致），老系统退回毛玻璃。
-private struct TailPillGlassModifier: ViewModifier {
+struct TailPillGlassModifier: ViewModifier {   // 1208 #7106 工作室的「一键到底」也借它
     let fallbackTint: Color
     let fallbackBorder: Color
 
