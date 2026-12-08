@@ -233,6 +233,8 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
     private var recorder: AVAudioRecorder?
     private var recURL: URL?
     private var player: AVAudioPlayer?
+    /// 下一段提前建好、prepareToPlay 过的播放器：这一段一念完马上接上，两段之间不空
+    private var nextPlayer: (id: Int, player: AVAudioPlayer)?
     private var hangupObserver: NSObjectProtocol?
     private var routeObserver: NSObjectProtocol?
     private var isOutgoing = false
@@ -351,7 +353,8 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshTurns()
-                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                // 他的配音一做好就要拿到，轮询别太稀
+                try? await Task.sleep(nanoseconds: 800_000_000)
             }
         }
     }
@@ -390,7 +393,8 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
     // MARK: 放他的话
 
     private func pump() {
-        guard !closed, player?.isPlaying != true else { return }
+        guard !closed else { return }
+        if player?.isPlaying == true { primeNext(); return }
         let pending = turns.first { !$0.isMine && !playedIDs.contains($0.id) }
         guard let next = pending else {
             speaking = false
@@ -399,11 +403,24 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
             checkPeek()
             return
         }
-        // 配音还没到（服务端在做 / 还在下载）：等下一轮，别把这句跳过去
-        guard let data = audioCache[next.id] else { return }
+        let p: AVAudioPlayer
+        if let n = nextPlayer, n.id == next.id {
+            p = n.player
+            nextPlayer = nil
+        } else {
+            nextPlayer = nil
+            // 配音还没到（服务端在做 / 还在下载）：等下一轮，别把这句跳过去
+            guard let data = audioCache[next.id] else { return }
+            guard let made = try? AVAudioPlayer(data: data) else {
+                playedIDs.insert(next.id)
+                audioCache[next.id] = nil
+                pump()
+                return
+            }
+            p = made
+        }
         playedIDs.insert(next.id)
         audioCache[next.id] = nil
-        guard let p = try? AVAudioPlayer(data: data) else { pump(); return }
         p.delegate = self
         player = p
         speaking = true
@@ -411,6 +428,17 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         line = "他在说…"
         applySpeaker()
         p.play()
+        primeNext()
+    }
+
+    /// 趁这一段在念，把下一段的播放器建好、缓冲好
+    private func primeNext() {
+        guard nextPlayer == nil,
+              let n = turns.first(where: { !$0.isMine && !playedIDs.contains($0.id) }),
+              let data = audioCache[n.id],
+              let p = try? AVAudioPlayer(data: data) else { return }
+        p.prepareToPlay()
+        nextPlayer = (n.id, p)
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer,
@@ -461,13 +489,19 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         applySpeaker()           // 开录音系统会把路线拨回听筒
     }
 
-    func endTalk() {
+    /// send＝她手指上滑过了再松开。没上滑就松手＝不发（手滑碰到的不算话）
+    func endTalk(send: Bool) {
         guard recording else { return }
         recorder?.stop()
         recorder = nil
         recording = false
         applySpeaker()
         armRecorder()            // 立刻备好下一只，她连着说也不掉字
+        guard send else {
+            if let u = recURL { try? FileManager.default.removeItem(at: u) }
+            recURL = nil
+            return
+        }
         guard let url = recURL, let data = try? Data(contentsOf: url),
               data.count > 3000 else { return }   // 手滑碰一下不算话
         recURL = nil
@@ -576,6 +610,9 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
             do { try s.setCategory(.playAndRecord, mode: mode, options: opts) }
             catch { NSLog("call speaker: setCategory failed \(error.localizedDescription)") }
         }
+        // 路线已经对了就别再拨：每段开头都重拨一次，系统会把声音顿一下
+        let onSpeaker = s.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+        if speakerOn == onSpeaker { return }
         do { try s.overrideOutputAudioPort(speakerOn ? .speaker : .none) }
         catch { NSLog("call speaker: override failed \(error.localizedDescription)") }
     }
@@ -738,6 +775,7 @@ final class CallSessionModel: NSObject, ObservableObject, AVAudioPlayerDelegate 
         Task { try? await AlcoveAPI.callAction("end") }
         pollTask?.cancel(); pollTask = nil
         player?.stop()
+        nextPlayer?.player.stop(); nextPlayer = nil
         recorder?.stop()
         timer?.invalidate()
         peekTask?.cancel(); peekTask = nil
@@ -936,6 +974,9 @@ struct CallView: View {
     @State private var drag: CGSize = .zero
     @State private var pinFlash = false
     @State private var justPinned = false       // 长按松手那一下别再算成「点一下对调」
+    /// 按住说话时手指往上滑过了这一截＝松手就发
+    @State private var talkLifted = false
+    private static let talkSendLift: CGFloat = 60
 
     enum TileCorner { case topLeading, topTrailing, bottomLeading, bottomTrailing }
     private static let tileSize = CGSize(width: 104, height: 146)
@@ -1352,7 +1393,8 @@ struct CallView: View {
 
     private var controls: some View {
         HStack(alignment: .top, spacing: 0) {
-            controlSlot(session.busy ? "等一下…" : (session.recording ? "松开发送" : "按住说话")) {
+            controlSlot(session.busy ? "等一下…"
+                        : (session.recording ? (talkLifted ? "松开发送" : "上滑发送") : "按住说话")) {
                 micButton
             }
             controlSlot("挂断") { hangupButton }
@@ -1378,18 +1420,37 @@ struct CallView: View {
     /// 暗壁纸上的键：平时是半透明玻璃圆 + 白图标，按住说话时填满
     private var micButton: some View {
         Circle()
-            .fill(session.recording ? CallSkin.accent : CallSkin.glass)
+            .fill(talkLifted ? Color.white : (session.recording ? CallSkin.accent : CallSkin.glass))
             .frame(width: 66, height: 66)
             .overlay(Circle().stroke(CallSkin.glassLine, lineWidth: 1))
-            .overlay(Image(systemName: "mic.fill")
-                .font(.system(size: 24))
-                .foregroundColor(.white))
+            .overlay(Image(systemName: talkLifted ? "arrow.up" : "mic.fill")
+                .font(.system(size: 24, weight: talkLifted ? .semibold : .regular))
+                .foregroundColor(talkLifted ? CallSkin.ink : .white))
             .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
             .scaleEffect(session.recording ? 1.1 : 1)
+            // 按住时头上一个小箭头：往上滑才发
+            .overlay(alignment: .top) {
+                if session.recording && !talkLifted {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(CallSkin.onWall.opacity(0.85))
+                        .offset(y: -26)
+                        .transition(.opacity)
+                }
+            }
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: session.recording)
+            .animation(.easeOut(duration: 0.15), value: talkLifted)
+            // 跟微信反过来是她定的：按住说，往上滑过一截再松手才发；原地松手＝不发，手滑碰到也不会发出去
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !session.recording && !session.busy { session.beginTalk() } }
-                .onEnded { _ in session.endTalk() })
+                .onChanged { v in
+                    if !session.recording && !session.busy { session.beginTalk() }
+                    let lifted = v.translation.height < -Self.talkSendLift
+                    if lifted != talkLifted { talkLifted = lifted }
+                }
+                .onEnded { v in
+                    session.endTalk(send: v.translation.height < -Self.talkSendLift)
+                    talkLifted = false
+                })
     }
 
     private var hangupButton: some View {
