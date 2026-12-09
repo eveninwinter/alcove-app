@@ -1175,11 +1175,14 @@ final class ChatStore: ObservableObject {
                 if let h = try? await AlcoveAPI.heldCount() { heldCount = h }
             } catch {
                 connectionError = true
-                if NetWatch.isNetError(error) && !AlcoveAPI.isSideRoom {
+                if !AlcoveAPI.isSideRoom {
                     // 1206 #7029 发的时候才发现没网：本地这条撤掉，按刚才那一刻排进补发队列（有网自动发、挂「离线ing」）
-                    NetWatch.shared.markOffline()
+                    // 1209 #7193 有网但服务器那一下出错（后台重启、回 502）也一样存进补发队列：队列存在手机文件里，
+                    // App 重开也不丢，半分钟自己再送一次；只是不挂「离线ing」
+                    let noNet = NetWatch.isNetError(error)
+                    if noNet { NetWatch.shared.markOffline() }
                     messages.removeAll { $0.uid == local.uid }
-                    queueOffline(trimmed, at: local.date)
+                    queueOffline(trimmed, at: local.date, offline: noNet)
                 } else {
                     markFailed([local.uid])
                 }
@@ -1188,9 +1191,9 @@ final class ChatStore: ObservableObject {
     }
 
     /// 1206 #7029 没网时发的话：先按写下的时间画在聊天页（小钟 + 离线ing），有网了 OfflineOutbox 一批补发、只叫他回一次
-    func queueOffline(_ text: String, at date: Date = Date()) {
+    func queueOffline(_ text: String, at date: Date = Date(), offline: Bool = true) {
         OfflineOutbox.shared.add(OutboxItem(id: UUID().uuidString, kind: "text", text: text,
-                                            ts: FPTime.stamp(date), ref: "", offline: true))
+                                            ts: FPTime.stamp(date), ref: "", offline: offline))
     }
 
     /// Send bubbles already stored by sendHold without manufacturing an extra
@@ -1320,8 +1323,17 @@ final class ChatStore: ObservableObject {
                 if let h = try? await AlcoveAPI.heldCount() { heldCount = h }
             } catch {
                 connectionError = true
-                // 已经换成服务器那条的不动，还挂着本地的那几句标失败；最后一句以外都是攒着的
-                markFailed(locals.map(\.uid), held: locals.dropLast().map(\.uid))
+                if !AlcoveAPI.isSideRoom {
+                    // 1209 #7193 还挂着本地的那几句（服务器没收到的）存进补发队列，App 重开也不丢；已经换成服务器那条的不动
+                    let noNet = NetWatch.isNetError(error)
+                    if noNet { NetWatch.shared.markOffline() }
+                    let rest = locals.filter { l in messages.contains { $0.uid == l.uid && $0.pending } }
+                    messages.removeAll { m in rest.contains { $0.uid == m.uid } }
+                    for l in rest { queueOffline(l.text, at: l.date, offline: noNet) }
+                } else {
+                    // 已经换成服务器那条的不动，还挂着本地的那几句标失败；最后一句以外都是攒着的
+                    markFailed(locals.map(\.uid), held: locals.dropLast().map(\.uid))
+                }
             }
         }
     }
