@@ -309,7 +309,8 @@ enum AlcoveAPI {
             lastTs: chat["last_ts"] as? String,
             isTyping: status["is_typing"] as? Bool ?? false,
             currentTool: status["current_tool"] as? String,
-            callState: call["state"] as? String ?? "idle",
+            // 回包里没写通话状态（前门报错、后台正重启）就留空，不当成挂断；CallManager 只认明写的 "idle"
+            callState: call["state"] as? String ?? "",
             callId: call["call_id"] as? String ?? "",
             apiPartial: status["api_partial"] as? [String: Any],
             reactionUpdates: chat["reaction_updates"] as? [[String: Any]] ?? [],
