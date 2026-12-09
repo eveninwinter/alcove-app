@@ -483,6 +483,8 @@ enum AlcoveAppearance {
     }
     /// 手机切深色/浅色时场景马上收到通知，跟随系统开着就整屋翻
     private static var watchingSystem = false
+    /// registerForTraitChanges 只许在主线程调，这里不标 @MainActor 编译直接报错（1207 那两包全红在这）
+    @MainActor
     static func watchSystem() {
         guard !watchingSystem,
               let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
