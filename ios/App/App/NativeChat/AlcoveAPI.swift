@@ -429,6 +429,8 @@ enum AlcoveAPI {
         var body: [String: Any] = ["text": text]
         if isSideRoom { body["room"] = chatRoom }   // 0926 API 房间：后端直接交给中转站，不碰 tmux；1125 pi 房间落 pi.db
         let obj = try await postJSON("/api/send", body: body)
+        // 1209 #7196 前门回 502 时也带一段 JSON（{"error":…}），以前当成发出去了、那句一直挂着；没写 ok 就算没发出去
+        guard obj["ok"] as? Bool == true else { throw URLError(.badServerResponse) }
         let rec = (obj["record"] as? [String: Any]).flatMap(ChatMessage.init(json:))
         return (rec, obj["asleep"] as? Bool ?? false)
     }
@@ -550,6 +552,7 @@ enum AlcoveAPI {
         // 0927 任务#2998：API 房间攒的原来没带 room，掉进 tmux 的攒气泡队列，API 的他只看到最后一句
         if isSideRoom { body["room"] = chatRoom }
         let obj = try await postJSON("/api/send", body: body)
+        guard obj["ok"] as? Bool == true else { throw URLError(.badServerResponse) }
         let rec = (obj["record"] as? [String: Any]).flatMap(ChatMessage.init(json:))
         return (obj["held"] as? Int ?? 0, rec)
     }
