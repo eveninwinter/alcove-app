@@ -258,8 +258,14 @@ final class ChatStore: ObservableObject {
         guard pollTask == nil else { return }
         // 1206 #7029 离线补发：排进来时聊天页先画一条（按写下的时间、挂「离线ing」、带小钟），补发成功拿服务器那条换掉
         OfflineOutbox.shared.onQueued = { [weak self] it in
-            guard let self, var m = ChatMessage(json: ["ts": it.ts, "role": "user", "text": it.text, "source": "alcove",
-                                                         "offline": it.offline ? 1 : 0]) else { return }
+            guard let self else { return }
+            // 屏上已经有这一条（发的时候才失败的那种）：就用它，挂上离线标记，不另画一条
+            if let idx = self.messages.lastIndex(where: { $0.pending && $0.role == "user" && $0.text == it.text }) {
+                self.messages[idx].offlineAtSend = it.offline
+                return
+            }
+            guard var m = ChatMessage(json: ["ts": it.ts, "role": "user", "text": it.text, "source": "alcove",
+                                             "offline": it.offline ? 1 : 0]) else { return }
             m.pending = true
             self.messages.append(m)
         }
@@ -267,7 +273,7 @@ final class ChatStore: ObservableObject {
             guard let self else { return }
             let landed = recs.compactMap(ChatMessage.init(json:))
             for (i, it) in sent.enumerated() {
-                guard let idx = self.messages.lastIndex(where: { $0.pending && $0.role == "user" && $0.ts == it.ts }) else { continue }
+                guard let idx = self.messages.lastIndex(where: { $0.pending && $0.role == "user" && ($0.ts == it.ts || $0.text == it.text) }) else { continue }
                 var t = Transaction(); t.disablesAnimations = true
                 if i < landed.count, landed[i].ts == it.ts {
                     var rec = landed[i]; rec.offlineAtSend = it.offline
@@ -1179,9 +1185,9 @@ final class ChatStore: ObservableObject {
                     // 1206 #7029 发的时候才发现没网：本地这条撤掉，按刚才那一刻排进补发队列（有网自动发、挂「离线ing」）
                     // 1209 #7193 有网但服务器那一下出错（后台重启、回 502）也一样存进补发队列：队列存在手机文件里，
                     // App 重开也不丢，半分钟自己再送一次；只是不挂「离线ing」
+                    // 1209 #7206 她：没发出去的那条不许消失、不许另起一条——就是屏上原来这一条，挂小钟等着，重发成功了它自己变成发出去的
                     let noNet = NetWatch.isNetError(error)
                     if noNet { NetWatch.shared.markOffline() }
-                    messages.removeAll { $0.uid == local.uid }
                     queueOffline(trimmed, at: local.date, offline: noNet)
                 } else {
                     markFailed([local.uid])
@@ -1328,7 +1334,6 @@ final class ChatStore: ObservableObject {
                     let noNet = NetWatch.isNetError(error)
                     if noNet { NetWatch.shared.markOffline() }
                     let rest = locals.filter { l in messages.contains { $0.uid == l.uid && $0.pending } }
-                    messages.removeAll { m in rest.contains { $0.uid == m.uid } }
                     for l in rest { queueOffline(l.text, at: l.date, offline: noNet) }
                 } else {
                     // 已经换成服务器那条的不动，还挂着本地的那几句标失败；最后一句以外都是攒着的
@@ -1393,7 +1398,9 @@ final class ChatStore: ObservableObject {
     private func keepingFailed(_ recs: [ChatMessage]) -> [ChatMessage] {
         // 1206 #7029 没网时写的还没补发出去：挂回最后（服务器还没有这几条）
         let landedTs = Set(recs.map(\.ts))
-        let recs = recs + OfflineOutbox.shared.localMessages().filter { !landedTs.contains($0.ts) }
+        // 1209 #7206 一句话只许一条：服务器已经有同样字的那条（回执丢了的那种），补发队列里那条就不再画
+        let landedText = Set(recs.suffix(60).filter { $0.role == "user" }.map(\.text))
+        let recs = recs + OfflineOutbox.shared.localMessages().filter { !landedTs.contains($0.ts) && !landedText.contains($0.text) }
         let failed = messages.filter { $0.sendFailed }
         guard !failed.isEmpty else { return recs }
         let landed = Set(recs.suffix(60).filter { $0.role == "user" }.map(\.text))
