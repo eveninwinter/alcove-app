@@ -2039,10 +2039,10 @@ private struct NativeSettingsView: View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("下次开窗带").font(.system(size: 12, weight: .medium))
-                Text(nextWindowRoom.isEmpty ? "跟着通道" : "只管下一次").font(.system(size: 9)).foregroundColor(theme.textDim)
+                Text(nextWindowRoom.isEmpty ? "跟着通道" : (nextWindowRoom == "mix" ? "两边一起按时间" : "只管下一次")).font(.system(size: 9)).foregroundColor(theme.textDim)
             }
             Spacer(minLength: 8)
-            ForEach([("", "跟着通道"), ("cli", "tmux"), ("pi", "pi")], id: \.0) { item in
+            ForEach([("", "跟着通道"), ("cli", "tmux"), ("pi", "pi"), ("mix", "按时间")], id: \.0) { item in
                 let on = nextWindowRoom == item.0
                 Button {
                     let old = nextWindowRoom
