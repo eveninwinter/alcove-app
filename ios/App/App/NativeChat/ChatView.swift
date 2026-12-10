@@ -2154,7 +2154,7 @@ struct ChatView: View {
             Color.clear
                 .preference(key: InputBarHeightKey.self, value: geo.size.height)
         })
-        .onPreferenceChange(InputBarHeightKey.self) { inputBarHeight = $0 }
+        .onPreferenceChange(InputBarHeightKey.self) { inputBarHeight = $0; BrowserRoom.shared.composerHeight = $0 }
     }
 
     // 0902 她定的语音卡片：录完不直接发，先在打字框上方看转文字和情绪；
@@ -2836,6 +2836,15 @@ struct ChatView: View {
         guard !store.stagingImages else { return }
         // 0926 API 房间：字 / 图 / 语音都能发（任务#2954），但不给停止键——停止那条路掐的是 tmux 的他
         if store.room == "api" && isGenerating { return }
+        // 1210 小屏幕开着：打的字不进聊天页，进小屏幕下面那串（点中了网页输入框就打进网页）
+        if BrowserRoom.shared.active {
+            let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty {
+                draft = ""
+                BrowserRoom.shared.send(t)
+                return
+            }
+        }
         if isGenerating {
             stopGenerating()
             return

@@ -132,6 +132,9 @@ struct RootView: View {
                 StickerMaskLayer(topBarHeight: theme.isTreehouse ? 84 : (theme.isKakao ? 44 : (theme.isMessages ? 52 : 60)))
                     .zIndex(7)
             }
+            // 1210 聊天页小屏幕（Cjing's computer）：单独一个孩子、类型擦平，不往聊天页那串上叠层
+            AnyView(BrowserCardHost(hidden: showTerminal || showRoundtable || showGroup || showHouseDrawer || housePage != nil))
+                .zIndex(8)
             // 1006 她要的：一起听开着且在放歌 → 陈璟名字下面一条玻璃胶囊（原来的白瓷大卡撤了）。
             // 72 = 信息顶栏头像 45 + 名字胶囊 32 − 叠 15，再空 10；Kakao / 旧顶栏只有一行，往上提
             if listenMusic.nowPlaying != nil && listenMusic.togetherOn && !listenMinimized
