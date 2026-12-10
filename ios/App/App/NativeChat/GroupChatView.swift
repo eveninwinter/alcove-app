@@ -151,13 +151,30 @@ enum GroupWall {
             .appendingPathComponent(night ? "group_wall_night.jpg" : "group_wall_day.jpg")
     }
     static func has(night: Bool) -> Bool { FileManager.default.fileExists(atPath: url(night: night).path) }
+
+    /// 群聊里现在真挂着的是哪张群聊壁纸：黑夜没换过借白天那张；两张都没换过是 nil（挂的是糖玻璃那张）
+    static func shown(night: Bool) -> Bool? {
+        if night && has(night: true) { return true }
+        return has(night: false) ? false : nil
+    }
+
+    /// 群聊里现在挂着的那张原图（糊之前）：群聊自己换过的优先，黑夜没有借白天，再没有就是糖玻璃那张，最后粉波点
+    static func shownImage(night: Bool) -> UIImage? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let sugarNight = docs.appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar-dark")).path
+        let sugarDay = docs.appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar")).path
+        return (night ? UIImage(contentsOfFile: url(night: true).path) : nil)
+            ?? UIImage(contentsOfFile: url(night: false).path)
+            ?? (night ? UIImage(contentsOfFile: sugarNight) : nil)
+            ?? UIImage(contentsOfFile: sugarDay) ?? UIImage(named: "SugarWallDots")
+    }
     private static func toneKey(night: Bool) -> String { night ? "groupWallTone.night" : "groupWallTone.day" }
 
     private static func pickKey(night: Bool) -> String { night ? "groupWallPick.night" : "groupWallPick.day" }
 
     /// 她在壁纸上亲手取的颜色（RGB 原样存，按钮身子就是这个颜色）
     static func picked(night: Bool) -> Color? {
-        guard has(night: night), let v = UserDefaults.standard.array(forKey: pickKey(night: night)) as? [Double], v.count == 3 else { return nil }
+        guard let v = UserDefaults.standard.array(forKey: pickKey(night: night)) as? [Double], v.count == 3 else { return nil }
         return Color(red: v[0], green: v[1], blue: v[2])
     }
     static func setPick(_ c: UIColor?, night: Bool) {
@@ -182,7 +199,7 @@ enum GroupWall {
     /// 群聊按钮：她取过色就用取的；没取过跟着这张壁纸的大体色调（只拿色相，亮面样子不动），壁纸几乎没颜色就走灰那套
     static func gloss(night: Bool) -> SugarPalette.Gloss? {
         if let p = picked(night: night) { return gloss(for: p) }
-        guard has(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: night)) as? [Double], v.count == 3 else { return nil }
+        guard let w = shown(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: w)) as? [Double], v.count == 3 else { return nil }
         if v[1] < 0 {   // 灰：v[2] 是亮度
             return SugarHue.grayGloss(Color(white: min(0.92, max(0.35, v[2]))))
         }
@@ -205,7 +222,7 @@ enum GroupWall {
     static func follow(_ base: Color, fallback: Color) -> Color {
         let night = AlcoveAppearance.isDark
         if let p = picked(night: night) { return SugarHue.setLum(p, SugarHue.lum(base)).opacity(SugarHue.rgba(base).a) }
-        guard has(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: night)) as? [Double], v.count == 3 else { return fallback }
+        guard let w = shown(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: w)) as? [Double], v.count == 3 else { return fallback }
         let a = SugarHue.rgba(base).a
         if v[1] < 0 { return Color(white: SugarHue.lum(base), opacity: a) }
         return SugarHue.setLum(Color(hue: v[0], saturation: v[1], brightness: 0.85), SugarHue.lum(base)).opacity(a)
@@ -259,6 +276,7 @@ enum GroupWall {
     static func set(_ image: UIImage?, night: Bool) {
         let u = url(night: night)
         UserDefaults.standard.removeObject(forKey: pickKey(night: night))   // 换了壁纸，上一张取的色作废
+        if !night && !has(night: true) { UserDefaults.standard.removeObject(forKey: pickKey(night: true)) }   // 黑夜借的是白天这张
         guard let image else {
             try? FileManager.default.removeItem(at: u)
             UserDefaults.standard.removeObject(forKey: toneKey(night: night))
@@ -286,15 +304,7 @@ final class GroupWallStore: ObservableObject {
         guard key != loadedKey else { return }
         loadedKey = key
         // 群聊自己换过的优先（只管群聊，白天黑夜各一张）；没换过就用糖玻璃那张，黑夜没有借白天，再没有就粉波点
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let night = docs.appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar-dark")).path
-        let day = docs.appendingPathComponent(ChatWallpaperStore.fileName(for: "sugar")).path
-        let groupNight = GroupWall.url(night: true).path
-        let groupDay = GroupWall.url(night: false).path
-        guard let image = (AlcoveAppearance.isDark ? UIImage(contentsOfFile: groupNight) : nil)
-                ?? UIImage(contentsOfFile: groupDay)
-                ?? (AlcoveAppearance.isDark ? UIImage(contentsOfFile: night) : nil)
-                ?? UIImage(contentsOfFile: day) ?? UIImage(named: "SugarWallDots") else { return }
+        guard let image = GroupWall.shownImage(night: AlcoveAppearance.isDark) else { return }
         if blur <= 0 {
             raw = nil
             descriptor = ChatWallpaperDescriptor(source: .image(image))
@@ -713,25 +723,23 @@ struct GroupSettingsSheet: View {
                         }
                     }
                     .id("wall\(wallBlurStamp)")
-                    if GroupWall.has(night: AlcoveAppearance.isDark) {
-                        HStack(spacing: 12) {
-                            Text("按钮颜色")
-                            Spacer()
-                            SugarPillLabel(text: "发送", gloss: GroupWall.gloss(night: AlcoveAppearance.isDark) ?? SugarPalette.day,
-                                           height: 30, fontSize: 13)
-                            Button("从壁纸取色") { showPicker = true }
-                                .buttonStyle(.borderless)
-                            if GroupWall.picked(night: AlcoveAppearance.isDark) != nil {
-                                Button("自动") {
-                                    GroupWall.setPick(nil, night: AlcoveAppearance.isDark)
-                                    wallBlurStamp = Date().timeIntervalSince1970
-                                }
-                                .buttonStyle(.borderless)
-                                .foregroundColor(.secondary)
+                    HStack(spacing: 12) {
+                        Text("按钮颜色")
+                        Spacer()
+                        SugarPillLabel(text: "发送", gloss: GroupWall.gloss(night: AlcoveAppearance.isDark) ?? (AlcoveAppearance.isDark ? SugarPalette.night : SugarPalette.day),
+                                       height: 30, fontSize: 13)
+                        Button("从壁纸取色") { showPicker = true }
+                            .buttonStyle(.borderless)
+                        if GroupWall.picked(night: AlcoveAppearance.isDark) != nil {
+                            Button("自动") {
+                                GroupWall.setPick(nil, night: AlcoveAppearance.isDark)
+                                wallBlurStamp = Date().timeIntervalSince1970
                             }
+                            .buttonStyle(.borderless)
+                            .foregroundColor(.secondary)
                         }
-                        .id("pick\(wallBlurStamp)")
                     }
+                    .id("pick\(wallBlurStamp)")
                     HStack(spacing: 9) {
                         Text("壁纸模糊")
                         Slider(value: Binding(get: { _ = wallBlurStamp; return TreehouseWallBlur.value(for: sugarName) },
@@ -743,7 +751,7 @@ struct GroupSettingsSheet: View {
                         Slider(value: AlcoveAppearance.isDark ? $cardFogNight : $cardFogDay, in: 0...1)
                     }
                 } header: { Text(AlcoveAppearance.isDark ? "背景 · 黑夜" : "背景 · 白天") } footer: {
-                    Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮、打字框的边和光标跟着这张壁纸的大体颜色走，也可以点「从壁纸取色」自己在壁纸上点一个颜色，按钮就是那个颜色。没换过就用糖玻璃那张、按钮照旧。模糊和玻璃跟主聊天糖玻璃是同一套。")
+                    Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮、打字框的边和光标跟着这张壁纸的大体颜色走，没换过就用糖玻璃那张、按钮照旧。「从壁纸取色」随时能点，在群聊现在挂着的那张上按住拖，按钮就是取的那个颜色，白天黑夜各取各的。模糊和玻璃跟主聊天糖玻璃是同一套。")
                 }
             }
             .navigationTitle("群聊设置")
@@ -754,7 +762,7 @@ struct GroupSettingsSheet: View {
         }
         .onAppear { nameDraft = name }
         .fullScreenCover(isPresented: $showPicker) {
-            if let img = UIImage(contentsOfFile: GroupWall.url(night: AlcoveAppearance.isDark).path) {
+            if let img = GroupWall.shownImage(night: AlcoveAppearance.isDark) {
                 GroupColorPicker(image: img) { c in
                     if let c {
                         GroupWall.setPick(c, night: AlcoveAppearance.isDark)
