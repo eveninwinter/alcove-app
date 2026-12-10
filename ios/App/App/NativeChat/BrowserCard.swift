@@ -135,6 +135,39 @@ final class BrowserRoom: ObservableObject {
         Task { _ = await post("/api/browser/input", ["kind": "scroll", "dy": dy, "x": p.x, "y": p.y]) }
     }
 
+    // 按住半秒再拖＝按住鼠标拖（滑块、进度条）。按下 / 跟着走 / 松开按顺序一条一条送，不抢道
+    private var dragChain: Task<Void, Never>?
+    private var lastDragSent = Date.distantPast
+
+    private func enqueue(_ body: [String: Any]) {
+        let prev = dragChain
+        dragChain = Task { [weak self] in
+            await prev?.value
+            _ = await self?.post("/api/browser/input", body)
+        }
+    }
+
+    func dragDown(_ p: CGPoint) {
+        guard mode != "him" else { return }
+        her = p; herActive = true
+        enqueue(["kind": "down", "x": p.x, "y": p.y])
+    }
+
+    func dragMove(_ p: CGPoint) {
+        guard mode != "him" else { return }
+        her = p
+        guard Date().timeIntervalSince(lastDragSent) > 0.04 else { return }
+        lastDragSent = Date()
+        enqueue(["kind": "move", "x": p.x, "y": p.y])
+    }
+
+    func dragUp(_ p: CGPoint) {
+        guard mode != "him" else { return }
+        her = p
+        enqueue(["kind": "move", "x": p.x, "y": p.y])
+        enqueue(["kind": "up", "x": p.x, "y": p.y])
+    }
+
     /// 打字框里发出去的话：点中了网页的输入框就打进网页，不然进小屏幕下面那串
     func send(_ text: String) {
         if editable {
@@ -202,6 +235,7 @@ struct BrowserCardLayer: View {
     @State private var liveH: CGFloat?
     @State private var dragBase: CGFloat?
     @State private var lastScrollY: CGFloat = 0
+    @State private var dragging = false
     // 不在 body 里问窗口要尺寸（聊天页开门那一下问会「聋」），出现以后再量一次存起来
     @State private var safeTop: CGFloat = 59
     @State private var safeBottom: CGFloat = 34
@@ -386,6 +420,29 @@ struct BrowserCardLayer: View {
                     }
                 }
                 .onEnded { _ in lastScrollY = 0 }
+        )
+        .highPriorityGesture(
+            LongPressGesture(minimumDuration: 0.4)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    guard case .second(true, let drag?) = value else { return }
+                    let p = CGPoint(x: min(max(drag.location.x / viewW, 0), 1),
+                                    y: min(max(drag.location.y / max(imgH, 1), 0), 1))
+                    if !dragging {
+                        dragging = true
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        let s0 = CGPoint(x: min(max(drag.startLocation.x / viewW, 0), 1),
+                                         y: min(max(drag.startLocation.y / max(imgH, 1), 0), 1))
+                        room.dragDown(s0)
+                    }
+                    room.dragMove(p)
+                }
+                .onEnded { value in
+                    defer { dragging = false }
+                    guard dragging, case .second(true, let drag?) = value else { return }
+                    room.dragUp(CGPoint(x: min(max(drag.location.x / viewW, 0), 1),
+                                        y: min(max(drag.location.y / max(imgH, 1), 0), 1)))
+                }
         )
         .simultaneousGesture(
             SpatialTapGesture().onEnded { v in
