@@ -200,7 +200,11 @@ enum GroupWall {
             return true
         }
         guard drew else { return [0, -1, 0.75] }
-        var x = 0.0, y = 0.0, wsum = 0.0, ssum = 0.0, lsum = 0.0, cnt = 0.0
+        // 色环分 24 格，每个有颜色的点往自己那格投票（越鲜艳越亮票越重）；挑票最多的那一片（那格连同左右两格），
+        // 只在这一片里平均——不把蓝和黄这种不相干的颜色平均成一个图里没有的绿
+        let bins = 24
+        var bx = [Double](repeating: 0, count: bins), by = bx, bw = bx, bs = bx
+        var lsum = 0.0, cnt = 0.0, wall = 0.0
         for j in 0..<n {
             for i in 0..<n {
                 let o = (j * n + i) * 4
@@ -210,13 +214,18 @@ enum GroupWall {
                 UIColor(red: r, green: g, blue: b, alpha: 1).getHue(&h, saturation: &sa, brightness: &br, alpha: &a)
                 guard sa > 0.12, br > 0.18 else { continue }
                 let w = Double(sa) * Double(br)
-                x += cos(Double(h) * 2 * .pi) * w; y += sin(Double(h) * 2 * .pi) * w
-                wsum += w; ssum += Double(sa) * w
+                let k = min(bins - 1, Int(Double(h) * Double(bins)))
+                bx[k] += cos(Double(h) * 2 * .pi) * w; by[k] += sin(Double(h) * 2 * .pi) * w
+                bw[k] += w; bs[k] += Double(sa) * w; wall += w
             }
         }
-        guard wsum > Double(n * n) * 0.02 else { return [0, -1, cnt > 0 ? lsum / cnt : 0.75] }
+        guard wall > Double(n * n) * 0.02 else { return [0, -1, cnt > 0 ? lsum / cnt : 0.75] }
+        func near(_ k: Int) -> [Int] { [(k + bins - 1) % bins, k, (k + 1) % bins] }
+        let best = (0..<bins).max { a, b in near(a).reduce(0.0) { $0 + bw[$1] } < near(b).reduce(0.0) { $0 + bw[$1] } } ?? 0
+        let x = near(best).reduce(0.0) { $0 + bx[$1] }, y = near(best).reduce(0.0) { $0 + by[$1] }
+        let w = near(best).reduce(0.0) { $0 + bw[$1] }, sw = near(best).reduce(0.0) { $0 + bs[$1] }
         var hue = atan2(y, x) / (2 * .pi); if hue < 0 { hue += 1 }
-        return [hue, min(0.85, max(0.3, ssum / wsum)), 0]
+        return [hue, min(0.85, max(0.3, sw / max(w, 1e-6))), 0]
     }
 
     static func set(_ image: UIImage?, night: Bool) {
