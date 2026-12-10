@@ -153,8 +153,35 @@ enum GroupWall {
     static func has(night: Bool) -> Bool { FileManager.default.fileExists(atPath: url(night: night).path) }
     private static func toneKey(night: Bool) -> String { night ? "groupWallTone.night" : "groupWallTone.day" }
 
-    /// 群聊按钮跟着这张壁纸的大体色调：只拿色相（跟按钮换色同一个办法，亮面样子不动）；壁纸几乎没颜色就走灰那套
+    private static func pickKey(night: Bool) -> String { night ? "groupWallPick.night" : "groupWallPick.day" }
+
+    /// 她在壁纸上亲手取的颜色（RGB 原样存，按钮身子就是这个颜色）
+    static func picked(night: Bool) -> Color? {
+        guard has(night: night), let v = UserDefaults.standard.array(forKey: pickKey(night: night)) as? [Double], v.count == 3 else { return nil }
+        return Color(red: v[0], green: v[1], blue: v[2])
+    }
+    static func setPick(_ c: UIColor?, night: Bool) {
+        guard let c else { UserDefaults.standard.removeObject(forKey: pickKey(night: night)); return }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        UserDefaults.standard.set([Double(r), Double(g), Double(b)], forKey: pickKey(night: night))
+    }
+
+    /// 取色做成的亮面按钮：身子（g2）就是取的那个颜色一点不改；顶上亮光、下沿、边线照原来粉按钮各段比身子亮多少暗多少来配，
+    /// 颜色浅的时候字换深色，不然白字看不见
+    static func gloss(for p: Color) -> SugarPalette.Gloss {
+        let pk = SugarPalette.pink, base = max(0.01, SugarHue.lum(pk.g2)), l = SugarHue.lum(p)
+        func t(_ c: Color) -> Color { SugarHue.setLum(p, min(1, l * SugarHue.lum(c) / base)) }
+        let light = l > 0.72
+        return SugarPalette.Gloss(g1: t(pk.g1), g2: p, g3: t(pk.g3), g4: t(pk.g4), border: t(pk.border),
+                                  fg: light ? SugarPalette.ink : .white,
+                                  fgShadow: light ? Color.white.opacity(0.6) : SugarHue.setLum(p, l * 0.6).opacity(0.35),
+                                  stripeA: t(pk.stripeA), stripeB: t(pk.stripeB))
+    }
+
+    /// 群聊按钮：她取过色就用取的；没取过跟着这张壁纸的大体色调（只拿色相，亮面样子不动），壁纸几乎没颜色就走灰那套
     static func gloss(night: Bool) -> SugarPalette.Gloss? {
+        if let p = picked(night: night) { return gloss(for: p) }
         guard has(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: night)) as? [Double], v.count == 3 else { return nil }
         if v[1] < 0 {   // 灰：v[2] 是亮度
             return SugarHue.grayGloss(Color(white: min(0.92, max(0.35, v[2]))))
@@ -177,6 +204,7 @@ enum GroupWall {
     /// 没换过就用原来那个（fallback，跟着外观里的按钮色）
     static func follow(_ base: Color, fallback: Color) -> Color {
         let night = AlcoveAppearance.isDark
+        if let p = picked(night: night) { return SugarHue.setLum(p, SugarHue.lum(base)).opacity(SugarHue.rgba(base).a) }
         guard has(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: night)) as? [Double], v.count == 3 else { return fallback }
         let a = SugarHue.rgba(base).a
         if v[1] < 0 { return Color(white: SugarHue.lum(base), opacity: a) }
@@ -230,6 +258,7 @@ enum GroupWall {
 
     static func set(_ image: UIImage?, night: Bool) {
         let u = url(night: night)
+        UserDefaults.standard.removeObject(forKey: pickKey(night: night))   // 换了壁纸，上一张取的色作废
         guard let image else {
             try? FileManager.default.removeItem(at: u)
             UserDefaults.standard.removeObject(forKey: toneKey(night: night))
@@ -611,6 +640,7 @@ struct GroupSettingsSheet: View {
     /// 图就没地方放。换给谁另记在这，交完图才清
     @State private var pickFor: String?
     @State private var photo: PhotosPickerItem?
+    @State private var showPicker = false
 
     private var sugarName: String { _ = themeName; return AlcoveAppearance.isDark ? "sugar-dark" : "sugar" }
 
@@ -683,6 +713,25 @@ struct GroupSettingsSheet: View {
                         }
                     }
                     .id("wall\(wallBlurStamp)")
+                    if GroupWall.has(night: AlcoveAppearance.isDark) {
+                        HStack(spacing: 12) {
+                            Text("按钮颜色")
+                            Spacer()
+                            SugarPillLabel(text: "发送", gloss: GroupWall.gloss(night: AlcoveAppearance.isDark) ?? SugarPalette.day,
+                                           height: 30, fontSize: 13)
+                            Button("从壁纸取色") { showPicker = true }
+                                .buttonStyle(.borderless)
+                            if GroupWall.picked(night: AlcoveAppearance.isDark) != nil {
+                                Button("自动") {
+                                    GroupWall.setPick(nil, night: AlcoveAppearance.isDark)
+                                    wallBlurStamp = Date().timeIntervalSince1970
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundColor(.secondary)
+                            }
+                        }
+                        .id("pick\(wallBlurStamp)")
+                    }
                     HStack(spacing: 9) {
                         Text("壁纸模糊")
                         Slider(value: Binding(get: { _ = wallBlurStamp; return TreehouseWallBlur.value(for: sugarName) },
@@ -694,7 +743,7 @@ struct GroupSettingsSheet: View {
                         Slider(value: AlcoveAppearance.isDark ? $cardFogNight : $cardFogDay, in: 0...1)
                     }
                 } header: { Text(AlcoveAppearance.isDark ? "背景 · 黑夜" : "背景 · 白天") } footer: {
-                    Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮、打字框的边和光标跟着这张壁纸的大体颜色走。没换过就用糖玻璃那张、按钮照旧。模糊和玻璃跟主聊天糖玻璃是同一套。")
+                    Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮、打字框的边和光标跟着这张壁纸的大体颜色走，也可以点「从壁纸取色」自己在壁纸上点一个颜色，按钮就是那个颜色。没换过就用糖玻璃那张、按钮照旧。模糊和玻璃跟主聊天糖玻璃是同一套。")
                 }
             }
             .navigationTitle("群聊设置")
@@ -704,6 +753,17 @@ struct GroupSettingsSheet: View {
             .background(Color(red: 0xFF/255, green: 0xF5/255, blue: 0xF9/255))
         }
         .onAppear { nameDraft = name }
+        .fullScreenCover(isPresented: $showPicker) {
+            if let img = UIImage(contentsOfFile: GroupWall.url(night: AlcoveAppearance.isDark).path) {
+                GroupColorPicker(image: img) { c in
+                    if let c {
+                        GroupWall.setPick(c, night: AlcoveAppearance.isDark)
+                        wallBlurStamp = Date().timeIntervalSince1970
+                    }
+                    showPicker = false
+                }
+            }
+        }
         .photosPicker(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
                       selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
@@ -722,5 +782,99 @@ struct GroupSettingsSheet: View {
                 pickFor = nil
             }
         }
+    }
+}
+
+
+/// 在群聊壁纸上取色：手指按住拖，上面圆片显示指着的那一点的颜色；松手后底下出一个用这个颜色做的「发送」按钮，
+/// 那就是群聊按钮会变成的样子（按钮身子就是这个颜色）
+struct GroupColorPicker: View {
+    let image: UIImage
+    let onDone: (UIColor?) -> Void
+    @State private var point: CGPoint?
+    @State private var color: UIColor?
+
+    var body: some View {
+        GeometryReader { g in
+            let fit = Self.fitRect(image.size, in: g.size)
+            ZStack(alignment: .topLeading) {
+                Color.black
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: fit.width, height: fit.height)
+                    .offset(x: fit.minX, y: fit.minY)
+                if let p = point, let c = color {
+                    Circle()
+                        .stroke(Color.white, lineWidth: 1.5)
+                        .shadow(color: .black.opacity(0.5), radius: 1)
+                        .frame(width: 16, height: 16)
+                        .position(p)
+                    Circle()
+                        .fill(Color(c))
+                        .frame(width: 72, height: 72)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                        .position(x: p.x, y: max(50, p.y - 80))
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let p = CGPoint(x: min(max(v.location.x, fit.minX), fit.maxX - 0.5),
+                                        y: min(max(v.location.y, fit.minY), fit.maxY - 0.5))
+                        point = p
+                        color = Self.sample(image, at: CGPoint(x: (p.x - fit.minX) / fit.width, y: (p.y - fit.minY) / fit.height))
+                    }
+            )
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 14) {
+                    Button("取消") { onDone(nil) }
+                        .foregroundColor(.white)
+                    Spacer()
+                    if let c = color {
+                        SugarPillLabel(text: "发送", gloss: GroupWall.gloss(for: Color(c)), height: 38, fontSize: 14)
+                        Button("用这个") { onDone(c) }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                    } else {
+                        Text("手指按在壁纸上拖，挑一个颜色")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 14)
+                .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    static func fitRect(_ img: CGSize, in box: CGSize) -> CGRect {
+        guard img.width > 0, img.height > 0 else { return CGRect(origin: .zero, size: box) }
+        let s = min(box.width / img.width, box.height / img.height)
+        let w = img.width * s, h = img.height * s
+        return CGRect(x: (box.width - w) / 2, y: (box.height - h) / 2, width: w, height: h)
+    }
+
+    /// 取那一个点的颜色（x、y 是 0…1）。按图本身的像素算，跟屏幕上看见的是同一个点
+    static func sample(_ image: UIImage, at p: CGPoint) -> UIColor? {
+        guard let cg = image.cgImage else { return nil }
+        let W = CGFloat(cg.width), H = CGFloat(cg.height)
+        let px = min(max(0, (p.x * W).rounded(.down)), W - 1), py = min(max(0, (p.y * H).rounded(.down)), H - 1)
+        var out = [UInt8](repeating: 0, count: 4)
+        let ok: Bool = out.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: -px, y: -(H - 1 - py), width: W, height: H))
+            return true
+        }
+        guard ok else { return nil }
+        return UIColor(red: CGFloat(out[0]) / 255, green: CGFloat(out[1]) / 255, blue: CGFloat(out[2]) / 255, alpha: 1)
     }
 }
