@@ -41,6 +41,8 @@ final class BrowserRoom: ObservableObject {
     var composerHeight: CGFloat = 90
 
     private var loop: Task<Void, Never>?
+    /// 她刚从加号里打开：后台还没记上“开着”之前那一两秒，轮询读到的旧状态别把它又收回去
+    private var openedAt = Date.distantPast
     private var frameLoop: Task<Void, Never>?
     private var lastID = 0
     private var threadLoaded = false
@@ -71,6 +73,7 @@ final class BrowserRoom: ObservableObject {
             if his != p { his = p }
             hisKind = h["kind"] as? String ?? "normal"
         }
+        if !nowActive && Date().timeIntervalSince(openedAt) < 4 { return }
         if nowActive != active {
             withAnimation(.easeOut(duration: 0.25)) { active = nowActive }
             if nowActive { startFrames() } else { stopFrames() }
@@ -194,7 +197,19 @@ final class BrowserRoom: ObservableObject {
         Task { _ = await post("/api/browser/aspect", ["aspect": a]) }
     }
 
+    /// 她从加号里自己打开：他在不在线都行，网页还是空白的话后台先开一个能搜东西的页
+    func open() {
+        openedAt = Date()
+        withAnimation(.easeOut(duration: 0.25)) { active = true }
+        startFrames()
+        Task {
+            _ = await post("/api/browser/open", [:])
+            await pollThread()
+        }
+    }
+
     func close() {
+        openedAt = .distantPast
         withAnimation(.easeOut(duration: 0.25)) { active = false }
         stopFrames()
         Task { _ = await post("/api/browser/close", [:]) }

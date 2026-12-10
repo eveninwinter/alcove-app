@@ -2270,6 +2270,9 @@ struct ChatView: View {
             Button { showDocPicker = true } label: {
                 Label("选取文件", systemImage: "doc")
             }
+            Button { inputFocused = false; BrowserRoom.shared.open() } label: {
+                Label("小屏幕", systemImage: "macwindow")
+            }
             Button { showLocationPicker = true } label: {
                 Label("位置", systemImage: "location")       // 1008 iMessage 那样发位置 / 共享实时位置 / 搜地点
             }
