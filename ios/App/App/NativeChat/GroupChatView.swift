@@ -173,6 +173,19 @@ enum GroupWall {
                                   fgShadow: t(pk.fgShadow), stripeA: t(pk.stripeA), stripeB: t(pk.stripeB))
     }
 
+    /// 打字框粉边、光标、占位字、内阴影这些粉色点缀：群聊换过壁纸就跟群聊按钮同一个色调（只看群聊自己的，不碰全局按钮色）；
+    /// 没换过就用原来那个（fallback，跟着外观里的按钮色）
+    static func follow(_ base: Color, fallback: Color) -> Color {
+        let night = AlcoveAppearance.isDark
+        guard has(night: night), let v = UserDefaults.standard.array(forKey: toneKey(night: night)) as? [Double], v.count == 3 else { return fallback }
+        let a = SugarHue.rgba(base).a
+        if v[1] < 0 { return Color(white: SugarHue.lum(base), opacity: a) }
+        return SugarHue.setLum(Color(hue: v[0], saturation: v[1], brightness: 0.85), SugarHue.lum(base)).opacity(a)
+    }
+    static func rgb(_ v: UInt32) -> Color {
+        Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+
     /// 缩成 32×32 量色调：太白、太黑、太灰的点不算，越鲜艳的点算得越重，色相按圆周平均
     private static func tone(of image: UIImage) -> [Double] {
         let n = 32
@@ -490,19 +503,21 @@ struct GroupChatView: View {
     private var dock: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("", text: $draft,
-                      prompt: Text("想說什麼，都說給我聽嘛～").font(.system(size: 14)).foregroundColor(SugarPalette.placeholder),
+                      prompt: Text("想說什麼，都說給我聽嘛～").font(.system(size: 14))
+                        .foregroundColor(GroupWall.follow(SugarPalette.placeholder, fallback: SugarPalette.placeholder)),
                       axis: .vertical)
                 .lineLimit(1...5)
                 .focused($focused)
                 .font(.system(size: 15))
                 .foregroundColor(SugarPalette.ink)
-                .tint(SugarPalette.heart)
+                .tint(GroupWall.follow(GroupWall.rgb(0xF0659E), fallback: SugarPalette.heart))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .frame(minHeight: 38)
                 .background(Capsule().fill(Color.white))
-                .overlay(Capsule().strokeBorder(AlcoveAppearance.isDark ? Color.black : SugarPalette.fieldBorder, lineWidth: 1))
-                .overlay(Capsule().stroke(Color(red: 190/255, green: 100/255, blue: 140/255, opacity: 0.25), lineWidth: 3)
+                .overlay(Capsule().strokeBorder(AlcoveAppearance.isDark ? Color.black
+                                                : GroupWall.follow(GroupWall.rgb(0xE9A3C2), fallback: SugarPalette.fieldBorder), lineWidth: 1))
+                .overlay(Capsule().stroke(GroupWall.follow(GroupWall.rgb(0xBE648C), fallback: GroupWall.rgb(0xBE648C)).opacity(0.25), lineWidth: 3)
                     .blur(radius: 1.5).offset(y: 1.5).mask(Capsule()))
                 .contentShape(Capsule())
                 .onTapGesture { focused = true }
@@ -558,7 +573,7 @@ struct GroupAvatar: View {
                 Circle().fill(Color.white)
                     .overlay(Text(String((GroupLook.names[who] ?? "?").suffix(1)))
                         .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
-                        .foregroundColor(SugarPalette.heart))
+                        .foregroundColor(GroupWall.follow(GroupWall.rgb(0xF0659E), fallback: SugarPalette.heart)))
             }
         }
         .frame(width: size, height: size)
@@ -670,7 +685,7 @@ struct GroupSettingsSheet: View {
                         Slider(value: AlcoveAppearance.isDark ? $cardFogNight : $cardFogDay, in: 0...1)
                     }
                 } header: { Text(AlcoveAppearance.isDark ? "背景 · 黑夜" : "背景 · 白天") } footer: {
-                    Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮跟着这张壁纸的大体颜色走。没换过就用糖玻璃那张、按钮照旧。模糊和玻璃跟主聊天糖玻璃是同一套。")
+                    Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮、打字框的边和光标跟着这张壁纸的大体颜色走。没换过就用糖玻璃那张、按钮照旧。模糊和玻璃跟主聊天糖玻璃是同一套。")
                 }
             }
             .navigationTitle("群聊设置")
