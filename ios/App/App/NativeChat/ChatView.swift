@@ -2147,6 +2147,13 @@ struct ChatView: View {
             }
             .modifier(InteractiveInputGlassModifier(fallbackTint: theme.capsuleTint, enabled: !theme.isMessages))
             .shadow(color: .black.opacity(theme.isMessages ? 0 : 0.05), radius: 14, x: 0, y: 2)
+            // 小屏幕开着时整页一层磨砂，打字框在磨砂底下：照打字框这块玻璃一模一样的大小和圆角开一个口，
+            // 口的边正好就是打字框自己的边，看上去就是打字框整个浮在磨砂上面，只有一个
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 }
+                BrowserRoom.shared.capsuleCorner = theme.isMessages ? 0 : 28
+            }
+            .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
             .padding(.horizontal, theme.isMessages ? 0 : 14)
         }
         .padding(.bottom, 0)
@@ -2562,8 +2569,6 @@ struct ChatView: View {
                 .buttonStyle(.plain)
             } else {
                 composerPlusMenu
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.plusRect != $0 { BrowserRoom.shared.plusRect = $0 } }
-                    .onDisappear { BrowserRoom.shared.plusRect = .zero }
             }
             HStack(alignment: .center, spacing: 6) {
                 if recorder.isRecording {
@@ -2605,9 +2610,6 @@ struct ChatView: View {
             .modifier(TreehouseFogGlass(shape: Capsule(), border: 0.55))
             .contentShape(Capsule())
             .onTapGesture { if !recorder.isRecording { inputFocused = true } }
-            // 小屏幕开着时整页磨砂，胶囊、加号、蝴蝶各自贴着形状挖洞（一个大洞套住整行会多出一圈亮边）
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 } }
-            .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
             .padding(.trailing, 8)
             Button {
                 if hasPayload || isGenerating || recorder.isRecording { performDynamicComposerAction() }
@@ -2631,8 +2633,6 @@ struct ChatView: View {
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.sendRect != $0 { BrowserRoom.shared.sendRect = $0 } }
-                    .onDisappear { BrowserRoom.shared.sendRect = .zero }
                     if store.heldCount > 0 {
                         Text("\(store.heldCount)")
                             .font(.system(size: 9, weight: .bold))

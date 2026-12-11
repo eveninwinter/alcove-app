@@ -58,10 +58,10 @@ final class BrowserRoom: ObservableObject {
     @Published var mindOpen: BrowserMsg?
     /// 浏览器里开着的标签（后台每次 state 带回来），卡片标题下面那排
     @Published var tabs: [BrowserTab] = []
-    /// 聊天页打字胶囊、加号、蝴蝶在屏幕上的位置（ChatView 量好写进来）：暗糊那层贴着它们各挖一个洞，清楚、点得到
+    /// 聊天页打字框（加号、胶囊、蝴蝶外面那一整块玻璃）在屏幕上的位置和圆角（ChatView 量好写进来）：
+    /// 磨砂那层照它一模一样开口，边对边，看上去打字框整个浮在磨砂上
     @Published var capsuleRect: CGRect = .zero
-    @Published var plusRect: CGRect = .zero
-    @Published var sendRect: CGRect = .zero
+    var capsuleCorner: CGFloat = 28
     /// 聊天页打字框那一整行的高度（ChatView 量好了写进来），暗糊那层停在它上面
     var composerHeight: CGFloat = 90
 
@@ -353,8 +353,7 @@ struct BrowserCardLayer: View {
             let viewH = max(80, min(wantH, roomForView))
             let cardBottom = cardTop + BrowserCardMetrics.top + viewH + BrowserCardMetrics.grab
 
-            let dots = [room.plusRect, room.sendRect].filter { $0 != .zero }.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
-            let hole = BrowserDimHole(hole: cap, dots: dots, fallbackBottom: dimBottom)
+            let hole = BrowserDimHole(hole: cap, corner: room.capsuleCorner, fallbackBottom: dimBottom)
 
             ZStack(alignment: .topLeading) {
                 // 整个聊天页一层磨砂雾玻璃：透得出后面的聊天，压暗；只有打字胶囊挖空，清楚、点得到
@@ -757,8 +756,7 @@ struct BrowserThreadView: View {
 /// 暗糊那层的形状：整屏一块，打字胶囊那儿挖一个胶囊洞（奇偶填充：洞里不画、也不接手指）
 private struct BrowserDimHole: Shape {
     var hole: CGRect?
-    /// 加号、蝴蝶：贴着按钮挖小圆洞
-    var dots: [CGRect] = []
+    var corner: CGFloat = 28
     var fallbackBottom: CGFloat
 
     func path(in rect: CGRect) -> Path {
@@ -768,11 +766,8 @@ private struct BrowserDimHole: Shape {
             return p
         }
         p.addRect(rect)
-        p.addRoundedRect(in: h, cornerSize: CGSize(width: h.height / 2, height: h.height / 2), style: .continuous)
-        for d in dots where d.width > 0 && d.height > 0 {
-            let s = min(d.width, d.height) * 0.86
-            p.addEllipse(in: CGRect(x: d.midX - s / 2, y: d.midY - s / 2, width: s, height: s))
-        }
+        let r = min(corner, h.height / 2)
+        p.addRoundedRect(in: h, cornerSize: CGSize(width: r, height: r), style: .continuous)
         return p
     }
 }
