@@ -2147,13 +2147,15 @@ struct ChatView: View {
             }
             .modifier(InteractiveInputGlassModifier(fallbackTint: theme.capsuleTint, enabled: !theme.isMessages))
             .shadow(color: .black.opacity(theme.isMessages ? 0 : 0.05), radius: 14, x: 0, y: 2)
+            // 树屋、糖玻璃这一条没有外框，口子是整宽一条：底下垫同样的磨砂，跟外面接上（BrowserComposerFrost）
+            .background { if theme.isMessages { BrowserComposerFrost() } }
             // 小屏幕开着时整页一层磨砂，打字框在磨砂底下：照打字框这块玻璃一模一样的大小和圆角开一个口，
             // 口的边正好就是打字框自己的边，看上去就是打字框整个浮在磨砂上面，只有一个
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 }
                 BrowserRoom.shared.capsuleCorner = theme.isMessages ? 0 : 28
             }
-            .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
+            // 不在消失时清零：打字框一重建（换页回来、换主题），新的先量好、旧的后消失，旧的一清零就把新量的冲掉了
             .padding(.horizontal, theme.isMessages ? 0 : 14)
         }
         .padding(.bottom, 0)

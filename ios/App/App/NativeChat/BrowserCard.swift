@@ -76,6 +76,8 @@ final class BrowserRoom: ObservableObject {
     /// 磨砂那层照它一模一样开口，边对边，看上去打字框整个浮在磨砂上
     @Published var capsuleRect: CGRect = .zero
     var capsuleCorner: CGFloat = 28
+    /// 磨砂那层这会儿在不在屏幕上：在的话，信息骨架的主题（树屋、糖玻璃）打字那一条自己垫一块一样的磨砂
+    @Published var frostShown = false
     /// 聊天页打字框那一整行的高度（ChatView 量好了写进来），暗糊那层停在它上面
     var composerHeight: CGFloat = 90
 
@@ -396,7 +398,9 @@ struct BrowserCardLayer: View {
             .frame(width: g.size.width, height: fullH, alignment: .topLeading)
         }
         .ignoresSafeArea()
+        .onDisappear { room.frostShown = false }
         .onAppear {
+            room.frostShown = true
             DispatchQueue.main.async {
                 let w = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.windows.first
                 if let ins = w?.safeAreaInsets { safeTop = ins.top; safeBottom = ins.bottom }
@@ -814,6 +818,23 @@ struct BrowserThreadView: View {
                 }
             }
             .padding(.leading, 14)
+        }
+    }
+}
+
+/// 树屋、糖玻璃的打字那一条是整宽、没有外框的：磨砂那层在它那儿开的口是整宽一条直角的，口里不糊不暗，
+/// 看着就是一条亮带。所以这一条自己在加号、胶囊、蝴蝶底下垫一块跟外面一模一样的磨砂（同样力度、同样压暗），
+/// 跟外面接上，看不出口子，打字那一行就像直接摆在磨砂上
+struct BrowserComposerFrost: View {
+    @ObservedObject private var room = BrowserRoom.shared
+
+    var body: some View {
+        if room.frostShown {
+            ZStack {
+                LightBlurView(amount: 0.2, hole: BrowserDimHole(hole: nil, fallbackBottom: 0))
+                Color.black.opacity(0.34)
+            }
+            .allowsHitTesting(false)
         }
     }
 }
