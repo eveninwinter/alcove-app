@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CryptoKit
 
 // 聊天页的小屏幕（Cjing's computer）：陈璟用的那个服务器浏览器，搬进聊天页。
 // 后台 /api/browser/*（alcove-backend/browser_room.py）。他用 liulan.py 点，她在这里点、滑、打字。
@@ -22,6 +23,20 @@ struct BrowserMsg: Identifiable, Equatable {
     }
 }
 
+/// 画面单独一个：一秒换好几张，只让画面那一小块跟着重画（以前挂在 BrowserRoom 上，每来一张整层连下面那串话都重画，卡）
+@MainActor
+final class BrowserFrameStore: ObservableObject {
+    static let shared = BrowserFrameStore()
+    @Published var image: UIImage?
+}
+
+/// 小屏幕下面那串话也单独一个，鼠标挪一下不牵动它
+@MainActor
+final class BrowserThreadStore: ObservableObject {
+    static let shared = BrowserThreadStore()
+    @Published var msgs: [BrowserMsg] = []
+}
+
 @MainActor
 final class BrowserRoom: ObservableObject {
     static let shared = BrowserRoom()
@@ -29,14 +44,14 @@ final class BrowserRoom: ObservableObject {
     @Published var active = false
     @Published var step = ""
     @Published var mode = "together"
-    @Published var frame: UIImage?
     @Published var his: CGPoint?
     @Published var hisKind = "normal"
     @Published var her: CGPoint?
     @Published var herActive = false
     @Published var editable = false
-    @Published var msgs: [BrowserMsg] = []
     @Published var mindOpen: BrowserMsg?
+    /// 聊天页那条打字胶囊在屏幕上的位置（ChatView 量好写进来）：暗糊那层在这里挖个洞，只有它清楚、点得到
+    @Published var capsuleRect: CGRect = .zero
     /// 聊天页打字框那一整行的高度（ChatView 量好了写进来），暗糊那层停在它上面
     var composerHeight: CGFloat = 90
 
@@ -83,13 +98,23 @@ final class BrowserRoom: ObservableObject {
     private func startFrames() {
         frameLoop?.cancel()
         frameLoop = Task { [weak self] in
+            var lastHash = ""
             while !Task.isCancelled {
                 guard let self, self.active else { return }
-                if let r = try? await AlcoveAPI.session.data(from: AlcoveAPI.fullURL("/api/browser/frame")),
-                   (r.1 as? HTTPURLResponse)?.statusCode == 200, let img = UIImage(data: r.0) {
-                    self.frame = img
+                var changed = false
+                // 带上一张的指纹：画面没变后台回 204，不再把同一张图隔海再传一遍
+                let path = lastHash.isEmpty ? "/api/browser/frame" : "/api/browser/frame?h=\(lastHash)"
+                if let r = try? await AlcoveAPI.session.data(from: AlcoveAPI.fullURL(path)),
+                   (r.1 as? HTTPURLResponse)?.statusCode == 200, !r.0.isEmpty {
+                    let data = r.0
+                    // 解图放后台线程，主线程只换一下
+                    let img = await Task.detached(priority: .userInitiated) { () -> (UIImage?, String) in
+                        let h = Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                        return (UIImage(data: data)?.preparingForDisplay(), h)
+                    }.value
+                    if let i = img.0 { BrowserFrameStore.shared.image = i; lastHash = img.1; changed = true }
                 }
-                try? await Task.sleep(nanoseconds: 320_000_000)
+                try? await Task.sleep(nanoseconds: changed ? 90_000_000 : 220_000_000)
             }
         }
     }
@@ -112,9 +137,10 @@ final class BrowserRoom: ObservableObject {
         let got = parseMsgs(obj)
         threadLoaded = true
         guard !got.isEmpty else { return }
-        let have = Set(msgs.map(\.id))
+        let store = BrowserThreadStore.shared
+        let have = Set(store.msgs.map(\.id))
         let fresh = got.filter { !have.contains($0.id) }
-        if !fresh.isEmpty { msgs.append(contentsOf: fresh) }
+        if !fresh.isEmpty { store.msgs.append(contentsOf: fresh) }
         lastID = max(lastID, got.map(\.id).max() ?? 0)
     }
 
@@ -249,8 +275,6 @@ struct BrowserCardLayer: View {
     @AppStorage(BrowserCardMetrics.heightKey) private var savedH = 0.0
     @State private var liveH: CGFloat?
     @State private var dragBase: CGFloat?
-    @State private var lastScrollY: CGFloat = 0
-    @State private var dragging = false
     // 不在 body 里问窗口要尺寸（聊天页开门那一下问会「聋」），出现以后再量一次存起来
     @State private var safeTop: CGFloat = 59
     @State private var safeBottom: CGFloat = 34
@@ -267,18 +291,27 @@ struct BrowserCardLayer: View {
             let viewH = min(max(liveH ?? (savedH > 0 ? CGFloat(savedH) : defaultH), defaultH * 0.75), maxH)
             let cardBottom = cardTop + BrowserCardMetrics.header + viewH + BrowserCardMetrics.grab
 
+            // 打字胶囊在这层里的位置（量不到就退回老办法：暗糊停在打字框那行上面）
+            let origin = g.frame(in: .global).origin
+            let cap = room.capsuleRect == .zero ? nil : room.capsuleRect.offsetBy(dx: -origin.x, dy: -origin.y)
+            let hole = BrowserDimHole(hole: cap, fallbackBottom: dimBottom)
+
             ZStack(alignment: .topLeading) {
-                // 整个聊天页压暗、糊一点；打字框那一整行不在这层里
+                // 整个聊天页一层磨砂雾玻璃：透得出后面的聊天，压暗；只有打字胶囊挖空，清楚、点得到
+                // 毛玻璃不能被外面套遮罩（会糊不出来），洞在它自己里面挖；压暗那层照常用遮罩
                 ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    Color.black.opacity(0.36)
+                    LightBlurView(amount: 0.2, hole: hole)
+                    Color.black.opacity(0.34)
+                        .mask(hole.fill(style: FillStyle(eoFill: true)))
                 }
-                .frame(width: g.size.width, height: max(0, fullH - dimBottom))
-                .contentShape(Rectangle())
+                .frame(width: g.size.width, height: fullH)
+                .contentShape(hole, eoFill: true)
                 .onTapGesture { }
 
-                BrowserThreadView(top: cardBottom + 6, bottom: fullH - dimBottom)
-                    .frame(width: g.size.width, height: fullH - dimBottom)
+                // 键盘起来胶囊往上走，那串话的底边跟着停在胶囊上面，不压住它
+                let threadBottom = max(cardBottom + 40, min(fullH - dimBottom, (cap?.minY ?? fullH) - 10))
+                BrowserThreadView(top: cardBottom + 6, bottom: threadBottom)
+                    .frame(width: g.size.width, height: threadBottom, alignment: .top)
 
                 stepRow
                     .offset(x: BrowserCardMetrics.side, y: safeTop + BrowserCardMetrics.stepTop)
@@ -395,7 +428,21 @@ struct BrowserCardLayer: View {
     }
 
     private func screen(viewW: CGFloat, viewH: CGFloat) -> some View {
-        let img = room.frame
+        BrowserScreen(viewW: viewW, viewH: viewH)
+    }
+}
+
+/// 卡片里的网页画面、两只鼠标、手势：只有这一块跟着画面刷新
+private struct BrowserScreen: View {
+    var viewW: CGFloat
+    var viewH: CGFloat
+    @ObservedObject private var room = BrowserRoom.shared
+    @ObservedObject private var frameStore = BrowserFrameStore.shared
+    @State private var lastScrollY: CGFloat = 0
+    @State private var dragging = false
+
+    var body: some View {
+        let img = frameStore.image
         let imgH = img.map { viewW * $0.size.height / max($0.size.width, 1) } ?? viewH
         return ZStack(alignment: .topLeading) {
             Color(white: 0.96)
@@ -415,11 +462,11 @@ struct BrowserCardLayer: View {
                     .animation(.easeInOut(duration: 0.4), value: room.his)
                     .allowsHitTesting(false)
             }
-            if let p = room.her {
-                MelodyCursor()
-                    .offset(x: p.x * viewW - 1.5, y: p.y * imgH - 1.5)
-                    .allowsHitTesting(false)
-            }
+            // 她的鼠标一直在画面上（以前要先点一下才出来）；没点过就停在右下角
+            let hp = room.her ?? CGPoint(x: 0.86, y: min(0.8, max(0.1, (viewH - 44) / max(imgH, 1))))
+            MelodyCursor()
+                .offset(x: hp.x * viewW - 1.5, y: hp.y * imgH - 1.5)
+                .allowsHitTesting(false)
         }
         .frame(width: viewW, height: viewH, alignment: .topLeading)
         .contentShape(Rectangle())
@@ -494,7 +541,8 @@ private struct MelodyCursor: View {
 struct BrowserThreadView: View {
     var top: CGFloat
     var bottom: CGFloat
-    @ObservedObject private var room = BrowserRoom.shared
+    @ObservedObject private var store = BrowserThreadStore.shared
+    private var room: BrowserRoom { BrowserRoom.shared }
     @AppStorage("chatFontSize") private var fontSize = 14
     @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
     @AppStorage(BubbleTextWeight.key) private var bubbleTextWeight = "regular"
@@ -511,8 +559,8 @@ struct BrowserThreadView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: CGFloat(bubbleGap)) {
-                    ForEach(Array(room.msgs.enumerated()), id: \.element.id) { i, m in
-                        row(m, first: i == 0 || room.msgs[i - 1].role != m.role)
+                    ForEach(Array(store.msgs.enumerated()), id: \.element.id) { i, m in
+                        row(m, first: i == 0 || store.msgs[i - 1].role != m.role)
                             .id(m.id)
                     }
                 }
@@ -528,9 +576,9 @@ struct BrowserThreadView: View {
             )
             .frame(height: max(0, bottom - top))
             .offset(y: top)
-            .onAppear { if let last = room.msgs.last { proxy.scrollTo(last.id, anchor: .bottom) } }
-            .onChange(of: room.msgs.count) { _ in
-                if let last = room.msgs.last {
+            .onAppear { if let last = store.msgs.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+            .onChange(of: store.msgs.count) { _ in
+                if let last = store.msgs.last {
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
@@ -602,4 +650,89 @@ struct BrowserThreadView: View {
             .padding(.leading, 14)
         }
     }
+}
+
+/// 暗糊那层的形状：整屏一块，打字胶囊那儿挖一个胶囊洞（奇偶填充：洞里不画、也不接手指）
+private struct BrowserDimHole: Shape {
+    var hole: CGRect?
+    var fallbackBottom: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        guard let h = hole, h.width > 0, h.height > 0 else {
+            p.addRect(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(0, rect.height - fallbackBottom)))
+            return p
+        }
+        p.addRect(rect)
+        p.addRoundedRect(in: h, cornerSize: CGSize(width: h.height / 2, height: h.height / 2), style: .continuous)
+        return p
+    }
+}
+
+/// 轻一点的磨砂：系统的毛玻璃糊得太狠、后面什么都看不见，这里只取它一小段力度（amount 0…1）。
+/// 停在半路的动画进后台再回来会被系统跑完（变成全糊），所以回前台时重新搭一次。
+private struct LightBlurView: UIViewRepresentable {
+    var amount: CGFloat
+    var hole: BrowserDimHole
+
+    final class Box: UIView {
+        let fx = UIVisualEffectView(effect: nil)
+        var anim: UIViewPropertyAnimator?
+        var amount: CGFloat = 0.2
+        var hole: BrowserDimHole? { didSet { setNeedsLayout() } }
+        private let maskView = UIView()
+        private let shape = CAShapeLayer()
+        private var obs: NSObjectProtocol?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            fx.frame = bounds
+            fx.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(fx)
+            shape.fillRule = .evenOdd
+            shape.fillColor = UIColor.black.cgColor
+            maskView.layer.addSublayer(shape)
+            fx.mask = maskView
+            obs = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.rebuild()
+            }
+            rebuild()
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            maskView.frame = bounds
+            shape.frame = bounds
+            shape.path = (hole?.path(in: bounds) ?? Path(bounds)).cgPath
+        }
+
+        func rebuild() {
+            anim?.stopAnimation(true)
+            fx.effect = nil
+            let a = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
+                self?.fx.effect = UIBlurEffect(style: .regular)
+            }
+            a.pausesOnCompletion = true
+            a.fractionComplete = amount
+            anim = a
+        }
+
+        func teardown() {
+            if let obs { NotificationCenter.default.removeObserver(obs) }
+            anim?.stopAnimation(true); anim = nil
+        }
+    }
+
+    func makeUIView(context: Context) -> Box {
+        let b = Box(frame: .zero); b.amount = amount; b.hole = hole; b.rebuild(); return b
+    }
+
+    func updateUIView(_ b: Box, context: Context) {
+        b.hole = hole
+        if b.amount != amount { b.amount = amount; b.rebuild() }
+    }
+
+    static func dismantleUIView(_ b: Box, coordinator: ()) { b.teardown() }
 }

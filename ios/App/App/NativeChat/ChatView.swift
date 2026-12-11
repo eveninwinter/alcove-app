@@ -2599,6 +2599,9 @@ struct ChatView: View {
             .modifier(TreehouseFogGlass(shape: Capsule(), border: 0.55))
             .contentShape(Capsule())
             .onTapGesture { if !recorder.isRecording { inputFocused = true } }
+            // 小屏幕开着时整页磨砂，只在这条胶囊上挖洞：把它在屏幕上的位置告诉小屏幕
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 } }
+            .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
             .padding(.trailing, 8)
             Button {
                 if hasPayload || isGenerating || recorder.isRecording { performDynamicComposerAction() }
@@ -2814,6 +2817,14 @@ struct ChatView: View {
         }
         handlingReturn = true
         draft = before
+        // 小屏幕开着：加号和蝴蝶都在磨砂底下按不到，回车就是发出去（进小屏幕下面那串，或打进网页）
+        if BrowserRoom.shared.active {
+            draft = ""
+            BrowserRoom.shared.send(before.trimmingCharacters(in: .whitespacesAndNewlines))
+            previousDraft = ""
+            DispatchQueue.main.async { handlingReturn = false; previousDraft = draft }
+            return
+        }
         holdCurrentDraft()
         previousDraft = ""
         DispatchQueue.main.async {
