@@ -251,11 +251,17 @@ final class BrowserRoom: ObservableObject {
     }
 
     func close() {
+        browserDropKeyboard()   // 键盘还开着就收小屏幕，聊天页会以为键盘还在、底下空一截
         openedAt = .distantPast
         withAnimation(.easeOut(duration: 0.25)) { active = false }
         stopFrames()
         Task { _ = await post("/api/browser/close", [:]) }
     }
+}
+
+/// 小屏幕开着时收键盘（聊天页的打字框不归这里管，直接让当前焦点放手）
+@MainActor func browserDropKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 /// RootView 里挂的那一个孩子：没开着就是个零尺寸点，只负责起轮询
@@ -325,7 +331,7 @@ struct BrowserCardLayer: View {
                 }
                 .frame(width: g.size.width, height: fullH)
                 .contentShape(hole, eoFill: true)
-                .onTapGesture { }
+                .onTapGesture { browserDropKeyboard() }   // 点磨砂空白处：键盘落下去
 
                 // 键盘起来胶囊往上走，那串话的底边跟着停在胶囊上面，不压住它
                 let threadBottom = max(cardBottom + 6, min(fullH - dimBottom, (cap?.minY ?? fullH) - 10))
@@ -588,6 +594,8 @@ struct BrowserThreadView: View {
                 .padding(.bottom, 10)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.immediately)                       // 往下滑那串话，键盘跟着落
+            .simultaneousGesture(TapGesture().onEnded { browserDropKeyboard() })   // 点那串话，键盘也落
             .mask(
                 LinearGradient(stops: [.init(color: .clear, location: 0),
                                        .init(color: .black, location: min(0.35, 70 / max(bottom - top, 1)))],
