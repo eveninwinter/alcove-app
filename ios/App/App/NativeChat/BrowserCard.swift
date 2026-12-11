@@ -41,6 +41,20 @@ final class BrowserFrameStore: ObservableObject {
 final class BrowserThreadStore: ObservableObject {
     static let shared = BrowserThreadStore()
     @Published var msgs: [BrowserMsg] = []
+    /// 长按一句进多选，勾上的那几句
+    @Published var selecting = false
+    @Published var picked: Set<Int> = []
+
+    func leaveSelecting() { selecting = false; picked.removeAll() }
+
+    /// 删勾上的那几句：页面上先拿掉，后台挪进 browser_msgs_trash
+    func deletePicked() {
+        let ids = Array(picked)
+        guard !ids.isEmpty else { return }
+        msgs.removeAll { picked.contains($0.id) }
+        leaveSelecting()
+        Task { _ = try? await AlcoveAPI.postRaw("/api/browser/delete", body: ["ids": ids]) }
+    }
 }
 
 @MainActor
@@ -646,6 +660,7 @@ struct BrowserThreadView: View {
     @AppStorage(BubblePadV.key) private var bubblePadV = 0.0
     @AppStorage(BubbleTextWeight.key) private var bubbleTextWeight = "regular"
     @AppStorage("chatBubbleGap") private var bubbleGap = 6.0
+    @State private var askDelete = false
 
     private static let stampFmt: DateFormatter = {
         let f = DateFormatter()
@@ -665,7 +680,7 @@ struct BrowserThreadView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 70)
-                .padding(.bottom, 10)
+                .padding(.bottom, store.selecting ? 10 + 54 + 8 : 10)    // 多选栏压在底下，最后一句别被它盖住
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)                       // 往下滑那串话，键盘跟着落
@@ -675,10 +690,17 @@ struct BrowserThreadView: View {
                                        .init(color: .black, location: min(0.35, 70 / max(bottom - top, 1)))],
                                startPoint: .top, endPoint: .bottom)
             )
+            .overlay(alignment: .bottom) { if store.selecting { selectBar } }
             .frame(height: max(0, bottom - top))
             .offset(y: top)
             .onAppear { if let last = store.msgs.last { proxy.scrollTo(last.id, anchor: .bottom) } }
-            .onChange(of: store.msgs.count) { _ in
+            .onDisappear { store.leaveSelecting() }
+            .confirmationDialog("删掉选中的 \(store.picked.count) 句？", isPresented: $askDelete, titleVisibility: .visible) {
+                Button("删除", role: .destructive) { store.deletePicked() }
+                Button("取消", role: .cancel) {}
+            }
+            // 只在新来一句时滚到底；删掉中间几句不跳
+            .onChange(of: store.msgs.last?.id) { _ in
                 if let last = store.msgs.last {
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
@@ -686,7 +708,56 @@ struct BrowserThreadView: View {
         }
     }
 
+    /// 多选时压在那串话底下：取消、已选几句、删除（跟主聊天那条多选栏一个样子）
+    private var selectBar: some View {
+        HStack(spacing: 18) {
+            Button("取消") { withAnimation(.easeOut(duration: 0.2)) { store.leaveSelecting() } }
+                .foregroundColor(.white.opacity(0.75))
+            Text("已选 \(store.picked.count) 句")
+                .foregroundColor(.white)
+            Spacer()
+            Button(role: .destructive) { askDelete = true } label: {
+                Label("删除", systemImage: "trash")
+            }
+            .disabled(store.picked.isEmpty)
+        }
+        .font(.system(size: 13, weight: .medium))
+        .padding(.horizontal, 18)
+        .frame(height: 54)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.bottom, 8)
+    }
+
     @ViewBuilder private func row(_ m: BrowserMsg, first: Bool) -> some View {
+        if store.selecting {
+            let on = store.picked.contains(m.id)
+            Button {
+                if on { store.picked.remove(m.id) } else { store.picked.insert(m.id) }
+            } label: {
+                HStack(alignment: .bottom, spacing: 8) {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20, weight: .regular))
+                        .foregroundColor(.white.opacity(on ? 1 : 0.7))
+                        .frame(width: 28, height: 36)
+                    bubble(m, first: first).allowsHitTesting(false)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            bubble(m, first: first)
+                .onLongPressGesture(minimumDuration: ReactFeel.hold, maximumDistance: 12, perform: {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    browserDropKeyboard()
+                    store.picked = [m.id]
+                    withAnimation(.easeOut(duration: 0.2)) { store.selecting = true }
+                })
+        }
+    }
+
+    @ViewBuilder private func bubble(_ m: BrowserMsg, first: Bool) -> some View {
         VStack(alignment: m.isUser ? .trailing : .leading, spacing: 0) {
             if first, let d = m.date {
                 stamp(m, d)
@@ -722,26 +793,20 @@ struct BrowserThreadView: View {
         Text(s)
             .font(.custom(italic ? "CormorantGaramondItalic-MediumItalic" : "CormorantGaramond-Medium", size: 14))
             .tracking(0.4)
-            .foregroundColor(TreehouseInk.ink.opacity(0.78))
-            .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
-            .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
+            .foregroundColor(.white)
             .fixedSize()
     }
 
     @ViewBuilder private func stamp(_ m: BrowserMsg, _ d: Date) -> some View {
         if m.isUser {
-            HStack(alignment: .lastTextBaseline, spacing: 6) {
-                stampWord(Self.stampFmt.string(from: d))
-                TreehouseUserAvatar()
-                    .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
-                    .offset(y: 3)
-            }
+            stampWord(Self.stampFmt.string(from: d))
+                .padding(.trailing, 14)
         } else {
             HStack(spacing: 0) {
                 stampWord(Self.stampFmt.string(from: d))
                 if !m.mind.isEmpty {
                     Rectangle()
-                        .fill(TreehouseInk.ink.opacity(0.4))
+                        .fill(Color.white.opacity(0.6))
                         .frame(width: 0.8, height: 11)
                         .padding(.horizontal, 14)
                     Button { room.mindOpen = m } label: { stampWord("mind", italic: true) }
