@@ -680,7 +680,7 @@ private struct LightBlurView: UIViewRepresentable {
         var anim: UIViewPropertyAnimator?
         var amount: CGFloat = 0.2
         var hole: BrowserDimHole? { didSet { setNeedsLayout() } }
-        private let maskView = UIView()
+        private let holeMask = UIView()
         private let shape = CAShapeLayer()
         private var obs: NSObjectProtocol?
 
@@ -692,8 +692,8 @@ private struct LightBlurView: UIViewRepresentable {
             addSubview(fx)
             shape.fillRule = .evenOdd
             shape.fillColor = UIColor.black.cgColor
-            maskView.layer.addSublayer(shape)
-            fx.mask = maskView
+            holeMask.layer.addSublayer(shape)
+            fx.mask = holeMask
             obs = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.rebuild()
             }
@@ -703,7 +703,7 @@ private struct LightBlurView: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            maskView.frame = bounds
+            holeMask.frame = bounds
             shape.frame = bounds
             shape.path = (hole?.path(in: bounds) ?? Path(bounds)).cgPath
         }
