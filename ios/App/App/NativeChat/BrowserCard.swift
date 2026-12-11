@@ -7,6 +7,12 @@ import CryptoKit
 // ‼️这一整块只作为 RootView ZStack 里单独一个孩子挂上去（AnyView 包着），不往聊天页那串修饰符上叠任何一层——
 // 糖玻璃那回就是在那串上叠层把栈撑爆、App 打不开。
 
+struct BrowserTab: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let current: Bool
+}
+
 struct BrowserMsg: Identifiable, Equatable {
     let id: Int
     let ts: String
@@ -50,6 +56,8 @@ final class BrowserRoom: ObservableObject {
     @Published var herActive = false
     @Published var editable = false
     @Published var mindOpen: BrowserMsg?
+    /// 浏览器里开着的标签（后台每次 state 带回来），卡片标题下面那排
+    @Published var tabs: [BrowserTab] = []
     /// 聊天页那条打字胶囊在屏幕上的位置（ChatView 量好写进来）：暗糊那层在这里挖个洞，只有它清楚、点得到
     @Published var capsuleRect: CGRect = .zero
     /// 聊天页打字框那一整行的高度（ChatView 量好了写进来），暗糊那层停在它上面
@@ -82,6 +90,11 @@ final class BrowserRoom: ObservableObject {
         let nowActive = (st["active"] as? Bool ?? false) && (st["alive"] as? Bool ?? true)
         step = st["step"] as? String ?? ""
         mode = st["mode"] as? String ?? "together"
+        let newTabs = (st["tabs"] as? [[String: Any]] ?? []).compactMap { d -> BrowserTab? in
+            guard let id = d["id"] as? String else { return nil }
+            return BrowserTab(id: id, title: d["title"] as? String ?? "", current: d["current"] as? Bool ?? false)
+        }
+        if newTabs != tabs { tabs = newTabs }
         herActive = st["her_active"] as? Bool ?? false
         if let h = st["his"] as? [String: Any], let x = h["x"] as? Double, let y = h["y"] as? Double {
             let p = CGPoint(x: x, y: y)
@@ -230,6 +243,23 @@ final class BrowserRoom: ObservableObject {
         Task { _ = await post("/api/browser/input", ["kind": "key", "key": "Enter"]) }
     }
 
+    func switchTab(_ id: String) {
+        tabs = tabs.map { BrowserTab(id: $0.id, title: $0.title, current: $0.id == id) }
+        editable = false
+        Task {
+            _ = await post("/api/browser/tab", ["id": id])
+            await pollState()
+        }
+    }
+
+    func closeTab(_ id: String) {
+        tabs.removeAll { $0.id == id }
+        Task {
+            _ = await post("/api/browser/tab_close", ["id": id])
+            await pollState()
+        }
+    }
+
     func setMode(_ m: String) {
         mode = m
         Task { _ = await post("/api/browser/mode", ["mode": m]) }
@@ -287,6 +317,8 @@ private enum BrowserCardMetrics {
     static let cardRadius: CGFloat = 28
     static var viewRadius: CGFloat { cardRadius - inset }   // 里外同心
     static let header: CGFloat = 52
+    static let tabs: CGFloat = 32          // 标题下面那排标签
+    static var top: CGFloat { header + tabs }
     static let grab: CGFloat = 16
     static let stepTop: CGFloat = 63       // 顶栏那根上下文线下面
     static let heightKey = "browserCardViewHeight"
@@ -309,15 +341,15 @@ struct BrowserCardLayer: View {
             let defaultH = (viewW / 1.87).rounded()
             let dimBottom = safeBottom + room.composerHeight
             let cardTop = safeTop + BrowserCardMetrics.stepTop + 30
-            let maxH = max(defaultH, fullH - dimBottom - cardTop - BrowserCardMetrics.header - BrowserCardMetrics.grab - 40)
+            let maxH = max(defaultH, fullH - dimBottom - cardTop - BrowserCardMetrics.top - BrowserCardMetrics.grab - 40)
             // 打字那一行在这层里的位置（量不到就退回老办法：暗糊停在打字框那行上面）
             let origin = g.frame(in: .global).origin
             let cap = room.capsuleRect == .zero ? nil : room.capsuleRect.offsetBy(dx: -origin.x, dy: -origin.y)
             // 键盘起来、打字那一行跟着往上走时，卡片的画面跟着变矮，底边停在打字行上面，不把它压在卡片后面
-            let roomForView = (cap?.minY ?? fullH) - 12 - cardTop - BrowserCardMetrics.header - BrowserCardMetrics.grab
+            let roomForView = (cap?.minY ?? fullH) - 12 - cardTop - BrowserCardMetrics.top - BrowserCardMetrics.grab
             let wantH = min(max(liveH ?? (savedH > 0 ? CGFloat(savedH) : defaultH), defaultH * 0.75), maxH)
             let viewH = max(80, min(wantH, roomForView))
-            let cardBottom = cardTop + BrowserCardMetrics.header + viewH + BrowserCardMetrics.grab
+            let cardBottom = cardTop + BrowserCardMetrics.top + viewH + BrowserCardMetrics.grab
 
             let hole = BrowserDimHole(hole: cap, fallbackBottom: dimBottom)
 
@@ -409,6 +441,9 @@ struct BrowserCardLayer: View {
             }
             .frame(height: BrowserCardMetrics.header)
 
+            tabStrip
+                .frame(width: viewW, height: BrowserCardMetrics.tabs, alignment: .topLeading)
+
             screen(viewW: viewW, viewH: viewH)
                 .frame(width: viewW, height: viewH)
                 .clipShape(RoundedRectangle(cornerRadius: BrowserCardMetrics.viewRadius, style: .continuous))
@@ -442,6 +477,43 @@ struct BrowserCardLayer: View {
             RoundedRectangle(cornerRadius: BrowserCardMetrics.cardRadius, style: .continuous)
                 .stroke(Color.black.opacity(0.09), lineWidth: 0.5)
         )
+    }
+
+    /// 浏览器里开着的几个标签：点一个小屏幕就跟过去，点小叉关掉
+    private var tabStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(room.tabs) { tab in
+                        HStack(spacing: 4) {
+                            Text(tab.title.isEmpty ? "新标签" : tab.title)
+                                .font(.system(size: 12, weight: tab.current ? .medium : .regular))
+                                .foregroundColor(Color(red: 0.165, green: 0.165, blue: 0.18).opacity(tab.current ? 1 : 0.5))
+                                .lineLimit(1)
+                                .frame(maxWidth: 118, alignment: .leading)
+                            if room.tabs.count > 1 {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundColor(Color.black.opacity(0.35))
+                                    .frame(width: 18, height: 24)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { room.closeTab(tab.id) }
+                            }
+                        }
+                        .padding(.leading, 10)
+                        .padding(.trailing, room.tabs.count > 1 ? 2 : 10)
+                        .frame(height: 24)
+                        .background(Capsule().fill(Color.black.opacity(tab.current ? 0.075 : 0.03)))
+                        .contentShape(Capsule())
+                        .onTapGesture { if !tab.current { room.switchTab(tab.id) } }
+                        .id(tab.id)
+                    }
+                }
+            }
+            .onChange(of: room.tabs.first(where: { $0.current })?.id) { id in
+                if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } }
+            }
+        }
     }
 
     private func modeButton(_ title: String, _ m: String) -> some View {
