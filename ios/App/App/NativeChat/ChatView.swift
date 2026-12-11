@@ -2562,6 +2562,8 @@ struct ChatView: View {
                 .buttonStyle(.plain)
             } else {
                 composerPlusMenu
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.plusRect != $0 { BrowserRoom.shared.plusRect = $0 } }
+                    .onDisappear { BrowserRoom.shared.plusRect = .zero }
             }
             HStack(alignment: .center, spacing: 6) {
                 if recorder.isRecording {
@@ -2603,6 +2605,9 @@ struct ChatView: View {
             .modifier(TreehouseFogGlass(shape: Capsule(), border: 0.55))
             .contentShape(Capsule())
             .onTapGesture { if !recorder.isRecording { inputFocused = true } }
+            // 小屏幕开着时整页磨砂，胶囊、加号、蝴蝶各自贴着形状挖洞（一个大洞套住整行会多出一圈亮边）
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 } }
+            .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
             .padding(.trailing, 8)
             Button {
                 if hasPayload || isGenerating || recorder.isRecording { performDynamicComposerAction() }
@@ -2626,6 +2631,8 @@ struct ChatView: View {
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.sendRect != $0 { BrowserRoom.shared.sendRect = $0 } }
+                    .onDisappear { BrowserRoom.shared.sendRect = .zero }
                     if store.heldCount > 0 {
                         Text("\(store.heldCount)")
                             .font(.system(size: 9, weight: .bold))
@@ -2639,9 +2646,6 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .padding(.bottom, -2)
         }
-        // 小屏幕开着时整页磨砂，只在打字这一整行（加号、胶囊、蝴蝶）上挖洞：把它在屏幕上的位置告诉小屏幕
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 } }
-        .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
         .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 18))
     }
 
