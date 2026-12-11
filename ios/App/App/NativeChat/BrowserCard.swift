@@ -197,11 +197,27 @@ final class BrowserRoom: ObservableObject {
         enqueue(["kind": "up", "x": p.x, "y": p.y])
     }
 
-    /// 打字框里发出去的话：点中了网页的输入框就打进网页，不然进小屏幕下面那串
+    /// 点中了网页里能打字的那一格时，聊天页打字框一边打，网页那一格一边跟着变（停手一小会儿才送，不逐字刷）
+    private var mirrorTask: Task<Void, Never>?
+    func mirror(_ text: String) {
+        mirrorTask?.cancel()
+        mirrorTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            _ = await self?.post("/api/browser/input", ["kind": "set", "text": text])
+        }
+    }
+
+    /// 打字框里发出去的话：点中了网页里能打字的地方，字已经跟着进去了，这一下就是网页里按回车；
+    /// 没点中（点了别处空白）就进小屏幕下面那串
     func send(_ text: String) {
         if editable {
             editable = false
-            Task { _ = await post("/api/browser/input", ["kind": "text", "text": text]) }
+            mirrorTask?.cancel()
+            Task {
+                _ = await post("/api/browser/input", ["kind": "set", "text": text])
+                _ = await post("/api/browser/input", ["kind": "key", "key": "Enter"])
+            }
             return
         }
         Task {
@@ -288,12 +304,15 @@ struct BrowserCardLayer: View {
             let dimBottom = safeBottom + room.composerHeight
             let cardTop = safeTop + BrowserCardMetrics.stepTop + 30
             let maxH = max(defaultH, fullH - dimBottom - cardTop - BrowserCardMetrics.header - BrowserCardMetrics.grab - 40)
-            let viewH = min(max(liveH ?? (savedH > 0 ? CGFloat(savedH) : defaultH), defaultH * 0.75), maxH)
-            let cardBottom = cardTop + BrowserCardMetrics.header + viewH + BrowserCardMetrics.grab
-
-            // 打字胶囊在这层里的位置（量不到就退回老办法：暗糊停在打字框那行上面）
+            // 打字那一行在这层里的位置（量不到就退回老办法：暗糊停在打字框那行上面）
             let origin = g.frame(in: .global).origin
             let cap = room.capsuleRect == .zero ? nil : room.capsuleRect.offsetBy(dx: -origin.x, dy: -origin.y)
+            // 键盘起来、打字那一行跟着往上走时，卡片的画面跟着变矮，底边停在打字行上面，不把它压在卡片后面
+            let roomForView = (cap?.minY ?? fullH) - 12 - cardTop - BrowserCardMetrics.header - BrowserCardMetrics.grab
+            let wantH = min(max(liveH ?? (savedH > 0 ? CGFloat(savedH) : defaultH), defaultH * 0.75), maxH)
+            let viewH = max(80, min(wantH, roomForView))
+            let cardBottom = cardTop + BrowserCardMetrics.header + viewH + BrowserCardMetrics.grab
+
             let hole = BrowserDimHole(hole: cap, fallbackBottom: dimBottom)
 
             ZStack(alignment: .topLeading) {
@@ -309,7 +328,7 @@ struct BrowserCardLayer: View {
                 .onTapGesture { }
 
                 // 键盘起来胶囊往上走，那串话的底边跟着停在胶囊上面，不压住它
-                let threadBottom = max(cardBottom + 40, min(fullH - dimBottom, (cap?.minY ?? fullH) - 10))
+                let threadBottom = max(cardBottom + 6, min(fullH - dimBottom, (cap?.minY ?? fullH) - 10))
                 BrowserThreadView(top: cardBottom + 6, bottom: threadBottom)
                     .frame(width: g.size.width, height: threadBottom, alignment: .top)
 
@@ -345,7 +364,7 @@ struct BrowserCardLayer: View {
         HStack(spacing: 10) {
             Image(systemName: "globe")
                 .font(.system(size: 14, weight: .regular))
-            Text(room.editable ? "点下面打字框，打的字进网页"
+            Text(room.editable ? "打的字直接进网页，回车发出去"
                  : (room.mode == "me" || room.herActive ? "你在操作，陈璟等着" : (room.step.trimmingCharacters(in: .whitespaces).isEmpty ? "陈璟在用浏览器" : room.step)))
                 .font(.system(size: 15))
                 .lineLimit(1)

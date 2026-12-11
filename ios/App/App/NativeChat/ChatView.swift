@@ -2155,6 +2155,10 @@ struct ChatView: View {
                 .preference(key: InputBarHeightKey.self, value: geo.size.height)
         })
         .onPreferenceChange(InputBarHeightKey.self) { inputBarHeight = $0; BrowserRoom.shared.composerHeight = $0 }
+        // 小屏幕里点中了能打字的地方，键盘直接起来，不用她再去点打字框
+        .onReceive(BrowserRoom.shared.$editable) { on in
+            if on && BrowserRoom.shared.active && !inputFocused { inputFocused = true }
+        }
     }
 
     // 0902 她定的语音卡片：录完不直接发，先在打字框上方看转文字和情绪；
@@ -2599,9 +2603,6 @@ struct ChatView: View {
             .modifier(TreehouseFogGlass(shape: Capsule(), border: 0.55))
             .contentShape(Capsule())
             .onTapGesture { if !recorder.isRecording { inputFocused = true } }
-            // 小屏幕开着时整页磨砂，只在这条胶囊上挖洞：把它在屏幕上的位置告诉小屏幕
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 } }
-            .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
             .padding(.trailing, 8)
             Button {
                 if hasPayload || isGenerating || recorder.isRecording { performDynamicComposerAction() }
@@ -2638,6 +2639,9 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .padding(.bottom, -2)
         }
+        // 小屏幕开着时整页磨砂，只在打字这一整行（加号、胶囊、蝴蝶）上挖洞：把它在屏幕上的位置告诉小屏幕
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if BrowserRoom.shared.capsuleRect != $0 { BrowserRoom.shared.capsuleRect = $0 } }
+        .onDisappear { BrowserRoom.shared.capsuleRect = .zero }
         .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 18))
     }
 
@@ -2785,6 +2789,12 @@ struct ChatView: View {
         // update the text field without immediately being extracted as a new
         // pending card again.
         guard !handlingReturn else {
+            previousDraft = value
+            return
+        }
+        // 小屏幕里点中了能打字的地方：这个打字框打什么，网页那一格就跟着变成什么（回车照下面那条路发出去＝网页里按回车）
+        if BrowserRoom.shared.active && BrowserRoom.shared.editable && !value.hasSuffix("\n") {
+            BrowserRoom.shared.mirror(value)
             previousDraft = value
             return
         }
