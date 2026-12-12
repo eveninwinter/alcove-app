@@ -3,6 +3,10 @@ import CoreLocation
 import CoreMotion
 import HealthKit
 import UIKit
+import Photos
+import AVFoundation
+import ImageIO
+import CryptoKit
 
 // 她把权限给我：app 打开/回前台时上报位置、电量、步数、在走还是在躺，
 // 走位置哨兵同一条链（event 带 app 前缀，后端静默归档不打扰聊天）
@@ -58,6 +62,7 @@ final class SensorReporter: NSObject, CLLocationManagerDelegate {
         if !bgUpdatesOn { startTicker(fgInterval) }   // 没开成持续定位才靠定时器顶着
         requestNow()
         HealthReporter.shared.appActive()   // 1019 苹果健康：回前台顺手报一份
+        PhotoReporter.shared.scan()
     }
 
     // 退到后台什么都不停。持续定位一直开着，它的回调就是心跳，
@@ -269,9 +274,149 @@ final class SensorReporter: NSObject, CLLocationManagerDelegate {
                 taskID = .invalid
             }
         }.resume()
+        PhotoReporter.shared.scan()   // 后台靠持续定位醒着，每报一次位置顺手看相册有没有新拍的
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+}
+
+// MARK: - 相册里新拍的照片和视频
+
+/// 她：相册多了照片要让陈璟知道，只算相机拍的照片和视频，不让他看到内容。
+/// 截图、录屏、从微信之类存下来的都不算：照片看 EXIF 是不是苹果相机拍的（有镜头型号），视频看是不是苹果设备录的。
+/// 报上去的只有：一个编号（本机相册编号的哈希，反查不回是哪张）、照片还是视频、几点拍的。图本身一个字节都不出手机。
+/// 第一次装上从那一刻算起，不往回翻旧照片。报到前门 /api/photos/added，钥匙跟位置同一把。
+final class PhotoReporter {
+    static let shared = PhotoReporter()
+    private static let sinceKey = "photoScanSince"
+    private var scanning = false
+    private var lastScan = Date.distantPast
+
+    private var secret: String {
+        Bundle.main.object(forInfoDictionaryKey: "AlcoveLocToken") as? String ?? ""
+    }
+
+    func scan() {
+        guard !secret.isEmpty, !scanning, Date().timeIntervalSince(lastScan) > 60 else { return }
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .authorized || status == .limited else { return }
+        let ud = UserDefaults.standard
+        guard let since = ud.object(forKey: Self.sinceKey) as? Date else {
+            ud.set(Date(), forKey: Self.sinceKey)
+            return
+        }
+        lastScan = Date()
+        let opts = PHFetchOptions()
+        opts.predicate = NSPredicate(format: "creationDate > %@ AND (mediaType == %d OR mediaType == %d)",
+                                     since as NSDate, PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        let found = PHAsset.fetchAssets(with: opts)
+        var assets: [PHAsset] = []
+        found.enumerateObjects { a, _, stop in
+            assets.append(a)
+            if assets.count >= 60 { stop.pointee = true }
+        }
+        guard let newest = assets.last?.creationDate else { return }
+        scanning = true
+
+        var items: [[String: Any]] = []
+        let group = DispatchGroup()
+        for a in assets {
+            group.enter()
+            Self.isCamera(a) { ok in
+                DispatchQueue.main.async {
+                    if ok, let taken = a.creationDate {
+                        items.append([
+                            "id": Self.stableID(a.localIdentifier),
+                            "kind": a.mediaType == .video ? "video" : "photo",
+                            "taken_at": HealthReporter.iso.string(from: taken),
+                        ])
+                    }
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self else { return }
+            if items.isEmpty {
+                ud.set(newest, forKey: Self.sinceKey)
+                self.scanning = false
+                return
+            }
+            self.send(items) { ok in
+                if ok { ud.set(newest, forKey: Self.sinceKey) }   // 没送到就下回连这批一起再报，后台按编号去重
+                self.scanning = false
+            }
+        }
+    }
+
+    /// 本机相册编号加盐再哈希：同一张每次算出来一样（后台好去重），反过来查不出是哪张
+    private static func stableID(_ local: String) -> String {
+        let h = SHA256.hash(data: Data(("alcove-photo:" + local).utf8))
+        return String(h.map { String(format: "%02x", $0) }.joined().prefix(32))
+    }
+
+    /// 是不是相机拍的。截图直接排除；其余照片读 EXIF，视频读 QuickTime 里的设备厂商（录屏没有）。读不到就当不是，宁可少报
+    private static func isCamera(_ a: PHAsset, _ done: @escaping (Bool) -> Void) {
+        if a.mediaType == .image {
+            if a.mediaSubtypes.contains(.photoScreenshot) { done(false); return }
+            let o = PHImageRequestOptions()
+            o.isNetworkAccessAllowed = false
+            o.deliveryMode = .highQualityFormat
+            PHImageManager.default().requestImageDataAndOrientation(for: a, options: o) { data, _, _, _ in
+                guard let data = data,
+                      let src = CGImageSourceCreateWithData(data as CFData, nil),
+                      let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else {
+                    done(false)
+                    return
+                }
+                let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
+                let make = (tiff?[kCGImagePropertyTIFFMake] as? String) ?? ""
+                let lens = (exif?[kCGImagePropertyExifLensModel] as? String) ?? ""
+                done(make == "Apple" && !lens.isEmpty)
+            }
+        } else {
+            let o = PHVideoRequestOptions()
+            o.isNetworkAccessAllowed = false
+            PHImageManager.default().requestAVAsset(forVideo: a, options: o) { av, _, _ in
+                guard let av = av else {
+                    done(false)
+                    return
+                }
+                Task {
+                    let md = (try? await av.load(.metadata)) ?? []
+                    var ok = false
+                    for item in AVMetadataItem.metadataItems(from: md, filteredByIdentifier: .quickTimeMetadataMake) {
+                        if let s = try? await item.load(.stringValue), s == "Apple" { ok = true }
+                    }
+                    done(ok)
+                }
+            }
+        }
+    }
+
+    private func send(_ items: [[String: Any]], _ done: @escaping (Bool) -> Void) {
+        var req = URLRequest(url: AlcoveAPI.fullURL("/api/photos/added"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(secret, forHTTPHeaderField: "X-Auth-Token")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["items": items])
+
+        var taskID = UIBackgroundTaskIdentifier.invalid
+        taskID = UIApplication.shared.beginBackgroundTask(withName: "alcove-photos") {
+            if taskID != .invalid { UIApplication.shared.endBackgroundTask(taskID) }
+            taskID = .invalid
+        }
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            DispatchQueue.main.async {
+                done(ok)
+                if taskID != .invalid { UIApplication.shared.endBackgroundTask(taskID) }
+                taskID = .invalid
+            }
+        }.resume()
+    }
 }
 
 // MARK: - 1019 苹果健康
