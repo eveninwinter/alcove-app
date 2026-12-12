@@ -284,7 +284,7 @@ final class SensorReporter: NSObject, CLLocationManagerDelegate {
 
 /// 她：相册多了照片要让陈璟知道，只算相机拍的照片和视频，不让他看到内容。
 /// 截图、录屏、从微信之类存下来的都不算：照片看 EXIF 是不是苹果相机拍的（有镜头型号），视频看是不是苹果设备录的。
-/// 报上去的只有：一个编号（本机相册编号的哈希，反查不回是哪张）、照片还是视频、几点拍的。图本身一个字节都不出手机。
+/// 报上去的只有：一个编号（本机相册编号的哈希，反查不回是哪张）、照片还是视频、几点拍的、在哪拍的（相册里记着位置才有）。图本身一个字节都不出手机。
 /// 第一次装上从那一刻算起，不往回翻旧照片。报到前门 /api/photos/added，钥匙跟位置同一把。
 final class PhotoReporter {
     static let shared = PhotoReporter()
@@ -326,11 +326,16 @@ final class PhotoReporter {
             Self.isCamera(a) { ok in
                 DispatchQueue.main.async {
                     if ok, let taken = a.creationDate {
-                        items.append([
+                        var item: [String: Any] = [
                             "id": Self.stableID(a.localIdentifier),
                             "kind": a.mediaType == .video ? "video" : "photo",
                             "taken_at": HealthReporter.iso.string(from: taken),
-                        ])
+                        ]
+                        if let c = a.location?.coordinate {   // 相机拍的时候开着定位才有
+                            item["lat"] = c.latitude
+                            item["lng"] = c.longitude
+                        }
+                        items.append(item)
                     }
                     group.leave()
                 }
