@@ -934,11 +934,10 @@ private struct NativeSettingsView: View {
     var showBubbleAppearance: () -> Void
     var showClockwork: () -> Void
     private enum Page: String {
-        case people, chat, appearance, relationship, storage, system, services
+        case people, appearance, relationship, storage, system, services
         var title: String {
             switch self {
             case .people: return "你们两个"
-            case .chat: return "陈璟的回复"
             case .appearance: return "外观"
             case .relationship: return "相处与发条"
             case .storage: return "数据与存储"
@@ -983,10 +982,6 @@ private struct NativeSettingsView: View {
     /// 1203 #6790 她：「外观你能不能放一起」——锁屏卡片透明度从系统联动挪到外观页（0 全透～1 实心，存的是不透明度）
     @AppStorage("liveActivityAlpha") private var lockCardAlpha = 0.6
     @State private var showQuietRoom = false
-    @State private var replyLength = 240.0
-    @State private var replyLengthLoaded = false
-    @State private var replyLengthSaving = false
-    @State private var replyLengthSaveTask: Task<Void, Never>?
     // 0819 她把一张表拆成两张（找你 / 去玩），格子从两个变四个
     @State private var chaseMin = 10
     @State private var chaseMax = 30
@@ -1024,14 +1019,6 @@ private struct NativeSettingsView: View {
     @State private var wakeEta: String? = nil
     @State private var wakeOdds: String? = nil
     @State private var showWakeTimeline = false
-    @State private var thoughtLength = 500.0
-    // 0822 她要的：手写思绪开关。关＝后端 thought_chars 写 -1，
-    // 陈璟那轮不写 <思绪>，那栏改显示原生思考（英文）。开＝恢复滑条上的数。
-    @State private var handwrittenOn = true
-    @State private var thoughtLengthBeforeOff = 500.0
-    @State private var thoughtLengthLoaded = false
-    @State private var thoughtLengthSaving = false
-    @State private var thoughtLengthSaveTask: Task<Void, Never>?
     @State private var herStatus = ""
     @State private var herStatusLine = ""
     @State private var herStatusLoaded = false
@@ -1090,7 +1077,6 @@ private struct NativeSettingsView: View {
                 SanctusGroup { sanctusRow(.people) }
                 SanctusSection("日常", note: "day to day")
                 SanctusGroup {
-                    sanctusRow(.chat)
                     sanctusRow(.appearance)
                     sanctusRow(.relationship)
                 }
@@ -1118,7 +1104,6 @@ private struct NativeSettingsView: View {
     private func sanctusIcon(_ page: Page) -> String {
         switch page {
         case .people: return "person.2"
-        case .chat: return "bubble.left"
         case .appearance: return "paintbrush"
         case .relationship: return "heart"
         case .storage: return "archivebox"
@@ -1157,7 +1142,7 @@ private struct NativeSettingsView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
                 settingsGroup([.people])
-                settingsGroup([.chat, .appearance, .relationship])
+                settingsGroup([.appearance, .relationship])
                 settingsGroup([.storage, .system, .services])
             }
             .padding(.horizontal, 16).padding(.bottom, 30).foregroundColor(theme.text)
@@ -1199,7 +1184,6 @@ private struct NativeSettingsView: View {
     private func settingsIcon(_ page: Page) -> String {
         switch page {
         case .people: return "person.2.fill"
-        case .chat: return "message.fill"
         case .appearance: return "circle.lefthalf.filled"
         case .relationship: return "heart.fill"
         case .storage: return "externaldrive.fill"
@@ -1211,7 +1195,6 @@ private struct NativeSettingsView: View {
     private func settingsColor(_ page: Page) -> Color {
         switch page {
         case .people: return .cyan
-        case .chat: return .blue
         case .appearance: return .purple
         case .relationship: return .pink
         case .storage: return .green
@@ -1223,7 +1206,6 @@ private struct NativeSettingsView: View {
     private func settingsSummary(_ page: Page) -> String {
         switch page {
         case .people: return "名字、头像与我此刻"
-        case .chat: return "正文长度、手写思绪"
         case .appearance: return "明暗、主题、字体、气泡与壁纸"
         case .relationship: return "留白、两张表与完整发条"
         case .storage: return cacheCount == 0 ? "图片缓存与清理" : "\(cacheCount) 张 · \(ImageDiskCache.format(cacheBytes))"
@@ -1260,20 +1242,16 @@ private struct NativeSettingsView: View {
         .onChange(of: userPhoto) { item in loadDataURL(item, into: $userAvatar) }
         .onChange(of: aiPhoto) { item in loadDataURL(item, into: $assistantAvatar) }
         .onChange(of: wallPhoto) { item in saveWallpaper(item) }
-        .onChange(of: replyLength) { value in scheduleReplyLengthSave(value) }
-        .onChange(of: thoughtLength) { value in if handwrittenOn { scheduleThoughtLengthSave(value) } }
         .task {
             refreshCacheStats()
             async let services: Void = loadServices()
-            async let reply: Void = loadReplyLength()
-            async let thought: Void = loadThoughtLength()
             async let pulse: Void = loadPulseRange()
             async let wake: Void = loadWake()
             async let her: Void = loadHerStatus()
             async let pat: Void = loadPat()
             async let windowFlags: Void = loadWindowFlags()
             async let channel: Void = loadChannel()
-            _ = await (services, reply, thought, pulse, her, pat, windowFlags, channel)
+            _ = await (services, pulse, her, pat, windowFlags, channel)
         }
     }
 
@@ -1371,74 +1349,6 @@ private struct NativeSettingsView: View {
                         TextField("良心", text: $patHimSuffix)
                             .multilineTextAlignment(.trailing).frame(width: 105)
                             .onChange(of: patHimSuffix) { _ in schedulePatSave() }
-                    }
-                } }
-                if page == .chat { section("陈璟的回复") {
-                    VStack(alignment: .leading, spacing: 11) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("正文长度").font(.system(size: 13, weight: .medium))
-                                Text(replyLength == 0 ? "不限制，让他一路写到底" : "每轮正文约 \(Int(replyLength)) 字以内")
-                                    .font(.system(size: 10)).foregroundColor(theme.textDim)
-                            }
-                            Spacer()
-                            Text(replyLength == 0 ? "不限" : "\(Int(replyLength)) 字")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundColor(theme.fyAccent)
-                        }
-                        Slider(value: $replyLength, in: 0...1200, step: 20)
-                            .tint(theme.fyAccent)
-                        HStack {
-                            Text("不限")
-                            Spacer()
-                            if replyLengthSaving { ProgressView().scaleEffect(0.65) }
-                            Text("1200 字")
-                        }
-                        .font(.system(size: 9.5, design: .rounded))
-                        .foregroundColor(theme.textDim)
-                    }
-                    Divider().opacity(0.25)
-                    VStack(alignment: .leading, spacing: 11) {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("手写思绪").font(.system(size: 12, weight: .medium))
-                                Text(handwrittenOn ? "他自己写的那段碎碎念" : "关了，思绪栏显示原生思考（英文）")
-                                    .font(.system(size: 9)).foregroundColor(theme.textDim)
-                            }
-                            Toggle("", isOn: Binding(
-                                get: { handwrittenOn },
-                                set: { on in
-                                    handwrittenOn = on
-                                    if on {
-                                        thoughtLength = thoughtLengthBeforeOff
-                                    } else {
-                                        thoughtLengthBeforeOff = thoughtLength
-                                        scheduleThoughtLengthSave(-1)
-                                    }
-                                }))
-                            .labelsHidden()
-                            .tint(theme.fyAccent)
-                        }
-                        if handwrittenOn {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("思绪长度").font(.system(size: 13, weight: .medium))
-                                Text(thoughtLength == 0 ? "不限制他的思考篇幅" : "每轮思绪约 \(Int(thoughtLength)) 字以内")
-                                    .font(.system(size: 10)).foregroundColor(theme.textDim)
-                            }
-                            Spacer()
-                            Text(thoughtLength == 0 ? "不限" : "\(Int(thoughtLength)) 字")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundColor(theme.fyAccent)
-                        }
-                        Slider(value: $thoughtLength, in: 0...1200, step: 20).tint(theme.fyAccent)
-                        HStack {
-                            Text("不限"); Spacer()
-                            if thoughtLengthSaving { ProgressView().scaleEffect(0.65) }
-                            Text("1200 字")
-                        }
-                        .font(.system(size: 9.5, design: .rounded)).foregroundColor(theme.textDim)
-                        }
                     }
                 } }
                 if page == .relationship { section("相处") {
@@ -1864,13 +1774,6 @@ private struct NativeSettingsView: View {
         servicesLoading = false
     }
 
-    @MainActor private func loadReplyLength() async {
-        if let value = try? await NativeHouseAPI.object("/api/reply-len") {
-            replyLength = Double(value.int("chars"))
-        }
-        replyLengthLoaded = true
-    }
-
     @MainActor private func loadHerStatus() async {
         let raw = (try? await NativeHouseAPI.object("/api/status/her")) ?? [:]
         herStatus = raw.string("text")
@@ -1925,20 +1828,6 @@ private struct NativeSettingsView: View {
             let raw = (try? await NativeHouseAPI.object(
                 "/api/status/her", method: "POST", body: ["text": value])) ?? [:]
             herStatusLine = raw.string("line")
-        }
-    }
-
-    private func scheduleReplyLengthSave(_ value: Double) {
-        guard replyLengthLoaded else { return }
-        replyLengthSaveTask?.cancel()
-        replyLengthSaveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
-            replyLengthSaving = true
-            defer { replyLengthSaving = false }
-            _ = try? await NativeHouseAPI.object(
-                "/api/reply-len", method: "POST", body: ["chars": Int(value)]
-            )
         }
     }
 
@@ -2203,34 +2092,6 @@ private struct NativeSettingsView: View {
                 chaseDue = Self.pulseDueText((value["chase_due"] as? String) ?? (value["next_due"] as? String))
                 ghostDue = Self.pulseDueText(value["ghost_due"] as? String)
             }
-        }
-    }
-
-    @MainActor private func loadThoughtLength() async {
-        if let value = try? await NativeHouseAPI.object("/api/reply-len") {
-            let n = value.int("thought_chars")
-            if n == -1 {
-                handwrittenOn = false
-            } else {
-                handwrittenOn = true
-                thoughtLength = Double(n)
-                thoughtLengthBeforeOff = Double(n)
-            }
-        }
-        thoughtLengthLoaded = true
-    }
-
-    private func scheduleThoughtLengthSave(_ value: Double) {
-        guard thoughtLengthLoaded else { return }
-        thoughtLengthSaveTask?.cancel()
-        thoughtLengthSaveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
-            thoughtLengthSaving = true
-            defer { thoughtLengthSaving = false }
-            _ = try? await NativeHouseAPI.object(
-                "/api/reply-len", method: "POST", body: ["thought_chars": Int(value)]
-            )
         }
     }
 
