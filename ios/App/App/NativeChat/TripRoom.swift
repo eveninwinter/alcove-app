@@ -273,10 +273,7 @@ private struct TripPage<Content: View, Bar: View>: View {
             }
             .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, TripSafe.bottom + 4)
             .frame(maxWidth: .infinity)
-            // 渐隐从按钮上面一截就开始、到按钮那行已经是实底，不然列表最后一行会透过来跟“＋ 存一张截图”叠在一起
-            .background(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0), .init(color: bg, location: 0.3), .init(color: bg, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                .padding(.top, -30).ignoresSafeArea().allowsHitTesting(false))
+            .background(LinearGradient(colors: [bg.opacity(0), bg], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35)).ignoresSafeArea().allowsHitTesting(false))
         }
     }
 }
@@ -723,7 +720,7 @@ private struct TripHome: View {
     private static let ground = Color(red: 0xEF/255, green: 0xEF/255, blue: 0xED/255)
     private static let ink = Color(red: 0x1F/255, green: 0x20/255, blue: 0x24/255)
     private static let ink2 = Color(red: 0x3E/255, green: 0x40/255, blue: 0x48/255)
-    private static let mut = Color(red: 0x7D/255, green: 0x80/255, blue: 0x8B/255)
+    private static let mut = Color(red: 0x5C/255, green: 0x5F/255, blue: 0x69/255)   // 原来 7D808B，跟浅灰底糊成一片
 
     var body: some View {
         GeometryReader { geo in
@@ -1493,7 +1490,7 @@ private struct TripDay: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, TripSafe.top + 44 + 6)
-                    .padding(.bottom, TripSafe.bottom + 60 + 56)   // 滑到底“加一项”整行在日期栏的渐隐上面
+                    .padding(.bottom, TripSafe.bottom + 60 + 40)
                 }
                 .scrollIndicators(.hidden)
                 .onAppear {
@@ -1517,24 +1514,13 @@ private struct TripDay: View {
             }
             .frame(height: 44)
             .padding(.top, TripSafe.top)
-            .background(alignment: .top) {
-                let top = Color(red: 0xF3/255, green: 0xF3/255, blue: 0xF4/255)
-                VStack(spacing: 0) {
-                    top
-                    LinearGradient(colors: [top, top.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 16)
-                }
-                .padding(.bottom, -16).ignoresSafeArea().allowsHitTesting(false)
-            }
+            .background(LinearGradient(colors: [Color(red: 0xF3/255, green: 0xF3/255, blue: 0xF4/255), Color(red: 0xF3/255, green: 0xF3/255, blue: 0xF4/255).opacity(0)],
+                                       startPoint: .init(x: 0.5, y: 0.7), endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
         }
         .overlay(alignment: .bottom) {
-            // 日期栏是半透明的，滚上来的卡片和“加一项”会透过它跟日期叠成一团；垫一层页面底色的渐隐，跟顶栏同一个做法
-            let ground = Color(red: 0xDC/255, green: 0xDD/255, blue: 0xE0/255)
             daySwitch
                 .padding(.horizontal, 16)
                 .padding(.bottom, TripSafe.bottom + 10)
-                .background(LinearGradient(stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground, location: 0.28), .init(color: ground, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                    .padding(.top, -40).ignoresSafeArea().allowsHitTesting(false))
         }
     }
 
@@ -1687,9 +1673,8 @@ private struct TripDay: View {
             if !x.steps.isEmpty { steps(x, open: open, grey: grey) }
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white)
-            .shadow(color: .black.opacity(0.07), radius: 6, x: 0, y: 3))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Self.ink.opacity(0.08), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.95), lineWidth: 1))
         .overlay(alignment: .leading) {
             if node == .now { RoundedRectangle(cornerRadius: 1).fill(Self.ink).frame(width: 2).padding(.vertical, 12) }
         }
