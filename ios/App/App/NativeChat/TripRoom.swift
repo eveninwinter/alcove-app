@@ -1493,7 +1493,7 @@ private struct TripDay: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, TripSafe.top + 44 + 6)
-                    .padding(.bottom, TripSafe.bottom + 60 + 60)   // 多留一截，滑到底“加一项”整行露在渐隐上面
+                    .padding(.bottom, TripSafe.bottom + 60 + 40)
                 }
                 .scrollIndicators(.hidden)
                 .onAppear {
