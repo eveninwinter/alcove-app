@@ -1868,7 +1868,7 @@ private struct TripTickets: View {
                 ForEach(t.tickets) { k in
                     Button { sheet = .ticket(k.id) } label: {
                         TripRow {
-                            thumb(k.img).frame(width: 64, height: 84)
+                            thumb(k.img)
                             VStack(alignment: .leading, spacing: 6) {
                                 Mono("\(k.kind.isEmpty ? "OTHER" : k.kind) · \(TripText.kind(k.kind))")
                                 Text(k.title).font(TripInk.serif(14)).foregroundStyle(TripInk.ink)
@@ -1888,12 +1888,15 @@ private struct TripTickets: View {
         }
     }
 
+    // 框先定死 64×84 再裁：竖长截图 scaledToFill 撑出来的部分不许漏到下一行；点按范围也只认这一格（整格是按钮，不能关掉点按）
     @ViewBuilder private func thumb(_ img: String) -> some View {
         if img.isEmpty {
             Rectangle().fill(Color(white: 0.93)).overlay(Rectangle().stroke(TripInk.hl, lineWidth: 0.5))
+                .frame(width: 64, height: 84)
         } else {
             AsyncImage(url: AlcoveAPI.fullURL("/\(img)")) { i in i.resizable().scaledToFill() } placeholder: { Color(white: 0.93) }
-                .opacity(0.8).clipped().overlay(Rectangle().stroke(TripInk.hl, lineWidth: 0.5))
+                .frame(width: 64, height: 84, alignment: .top).clipped().contentShape(Rectangle())
+                .opacity(0.8).overlay(Rectangle().stroke(TripInk.hl, lineWidth: 0.5))
         }
     }
 }
