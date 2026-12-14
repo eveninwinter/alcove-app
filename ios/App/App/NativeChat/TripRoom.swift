@@ -273,7 +273,10 @@ private struct TripPage<Content: View, Bar: View>: View {
             }
             .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, TripSafe.bottom + 4)
             .frame(maxWidth: .infinity)
-            .background(LinearGradient(colors: [bg.opacity(0), bg], startPoint: .top, endPoint: .init(x: 0.5, y: 0.35)).ignoresSafeArea().allowsHitTesting(false))
+            // 渐隐从按钮上面一截就开始、到按钮那行已经是实底，不然列表最后一行会透过来跟“＋ 存一张截图”叠在一起
+            .background(LinearGradient(stops: [.init(color: bg.opacity(0), location: 0), .init(color: bg, location: 0.3), .init(color: bg, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                .padding(.top, -30).ignoresSafeArea().allowsHitTesting(false))
         }
     }
 }
@@ -1490,7 +1493,7 @@ private struct TripDay: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, TripSafe.top + 44 + 6)
-                    .padding(.bottom, TripSafe.bottom + 60 + 40)
+                    .padding(.bottom, TripSafe.bottom + 60 + 60)   // 多留一截，滑到底“加一项”整行露在渐隐上面
                 }
                 .scrollIndicators(.hidden)
                 .onAppear {
@@ -1518,9 +1521,14 @@ private struct TripDay: View {
                                        startPoint: .init(x: 0.5, y: 0.7), endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false))
         }
         .overlay(alignment: .bottom) {
+            // 日期栏是半透明的，滚上来的卡片和“加一项”会透过它跟日期叠成一团；垫一层页面底色的渐隐，跟顶栏同一个做法
+            let ground = Color(red: 0xDC/255, green: 0xDD/255, blue: 0xE0/255)
             daySwitch
                 .padding(.horizontal, 16)
                 .padding(.bottom, TripSafe.bottom + 10)
+                .background(LinearGradient(stops: [.init(color: ground.opacity(0), location: 0), .init(color: ground, location: 0.28), .init(color: ground, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                    .padding(.top, -40).ignoresSafeArea().allowsHitTesting(false))
         }
     }
 
