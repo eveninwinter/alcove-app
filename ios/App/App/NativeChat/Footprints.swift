@@ -464,7 +464,7 @@ final class FootprintStore: NSObject, ObservableObject, CLLocationManagerDelegat
         if let last = t.points.last,
            CLLocation(latitude: last.lat, longitude: last.lon).distance(from: loc) < max(3, loc.horizontalAccuracy * 0.4) { return }
         t.points.append(FPPoint(lat: loc.coordinate.latitude, lon: loc.coordinate.longitude,
-                                alt: loc.verticalAccuracy >= 0 ? loc.altitude : nil,
+                                alt: Barometer.shared.heightAt(loc),
                                 t: loc.timestamp.timeIntervalSince1970, acc: loc.horizontalAccuracy))
         recording = t
         if Date().timeIntervalSince(lastSave) > 15 { lastSave = Date(); FPDisk.save(t, "recording.json") }
@@ -476,7 +476,7 @@ final class FootprintStore: NSObject, ObservableObject, CLLocationManagerDelegat
         let loc = here
         var n = FPNote(cid: "fn-" + UUID().uuidString.prefix(12).lowercased(), trackCid: recording?.cid ?? "", at: at,
                        lat: loc?.coordinate.latitude, lon: loc?.coordinate.longitude,
-                       alt: (loc?.verticalAccuracy ?? -1) >= 0 ? loc?.altitude : nil,
+                       alt: Barometer.shared.heightAt(loc),
                        text: text.trimmingCharacters(in: .whitespacesAndNewlines))
         if let img = image, let data = Self.shrink(img) {
             let file = n.cid + ".jpg"
@@ -885,7 +885,7 @@ struct FootprintsRoom: View {
         }
         .background(FPInk.paper.ignoresSafeArea())
         .onReceive(clock) { tick = $0 }
-        .onAppear { NetWatch.shared.touch(); store.touch(); Task { await NetWatch.shared.confirmBack(); await store.loadRemote() } }
+        .onAppear { NetWatch.shared.touch(); store.touch(); Barometer.shared.start(); Task { await NetWatch.shared.confirmBack(); await store.loadRemote() } }
     }
 
     private var topBar: some View {
@@ -935,7 +935,7 @@ struct FootprintsRoom: View {
             HStack(alignment: .top, spacing: 0) {
                 stat(rec.map { FPTime.km($0.dist) } ?? "0.00", "km", "走了")
                 vsep
-                stat(store.here.map { $0.verticalAccuracy >= 0 ? "\(Int($0.altitude.rounded()))" : "—" } ?? "—", "m", "海拔")
+                FPAltStat(here: store.here)
                 vsep
                 stat(rec.map { "\(Int($0.climb.rounded()))" } ?? "0", "m", "爬升")
             }
@@ -982,6 +982,50 @@ struct FootprintsRoom: View {
             Text(k).font(FPInk.serif(11)).tracking(3.3).foregroundStyle(FPInk.sub)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// 抽屉中间那格。平时是海拔（有气压计用气压计的，没有用卫星的）。
+/// 点一下变成测高：从点下去那一刻算起高了还是低了多少，准到十几厘米，上一层楼看得出来；再点一下回到海拔。
+private struct FPAltStat: View {
+    var here: CLLocation?
+    @ObservedObject private var baro = Barometer.shared
+    @State private var zero: Double?
+
+    var body: some View {
+        Button {
+            if zero == nil { if let r = baro.relative { zero = r } } else { zero = nil }
+        } label: {
+            VStack(spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(value).font(FPInk.corm(34)).foregroundStyle(FPInk.ink).monospacedDigit()
+                    Text("m").font(FPInk.ital(14)).foregroundStyle(FPInk.hint)
+                }
+                HStack(spacing: 4) {
+                    Text(label).font(FPInk.serif(11)).tracking(3.3).foregroundStyle(FPInk.sub)
+                    if baro.relative != nil {
+                        Image(systemName: zero == nil ? "arrow.up.and.down" : "xmark")
+                            .font(.system(size: 7.5, weight: .medium)).foregroundStyle(FPInk.hint)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var diff: Double? {
+        guard let z = zero, let r = baro.relative else { return nil }
+        return r - z
+    }
+    private var value: String {
+        if let d = diff { return String(format: "%.1f", abs(d)) }
+        return baro.heightAt(here).map { "\(Int($0.rounded()))" } ?? "—"
+    }
+    private var label: String {
+        guard let d = diff else { return "海拔" }
+        return d < 0 ? "比刚才低" : "比刚才高"
     }
 }
 
@@ -1318,7 +1362,7 @@ private struct FPNoteSheet: View {
                         if let h = store.here {
                             Text(FPPaper.dms(h.coordinate.latitude, "N") + "\n" + FPPaper.dms(h.coordinate.longitude, "E"))
                                 .font(FPInk.corm(21)).foregroundStyle(FPInk.ink).lineSpacing(-2)
-                            Text("海拔 \(h.verticalAccuracy >= 0 ? "\(Int(h.altitude.rounded()))" : "—") m · \(net.online ? "地名一会儿就补上" : "地名等有网再补上")")
+                            Text("海拔 \(Barometer.shared.heightAt(h).map { "\(Int($0.rounded()))" } ?? "—") m · \(net.online ? "地名一会儿就补上" : "地名等有网再补上")")
                                 .font(FPInk.serif(11.5)).foregroundStyle(FPInk.hint)
                         } else {
                             Text("正在找你在哪…").font(FPInk.serif(15)).foregroundStyle(FPInk.hint)

@@ -58,6 +58,7 @@ final class SensorReporter: NSObject, CLLocationManagerDelegate {
         startSignificantMonitoring()
         askAlwaysIfNeeded()
         startMotionUpdates()
+        Barometer.shared.start()
         startStreaming()
         if !bgUpdatesOn { startTicker(fgInterval) }   // 没开成持续定位才靠定时器顶着
         requestNow()
@@ -255,6 +256,17 @@ final class SensorReporter: NSObject, CLLocationManagerDelegate {
         if let s = steps { payload["steps"] = s }
         if let m = motion { payload["motion"] = m }
         payload["accuracy"] = Int(loc.horizontalAccuracy.rounded())   // 1019：误差多少米（蓝点外那圈的半径）
+        // 多高：有气压计校过的海拔就用它（准到一两米），没有才用卫星的（差十几二十米）
+        if let a = Barometer.shared.freshAltitude {
+            payload["alt"] = (a * 10).rounded() / 10
+            payload["alt_acc"] = Int((Barometer.shared.accuracy ?? 0).rounded())
+            payload["alt_src"] = "baro"
+        } else if loc.verticalAccuracy >= 0 {
+            payload["alt"] = (loc.altitude * 10).rounded() / 10
+            payload["alt_acc"] = Int(loc.verticalAccuracy.rounded())
+            payload["alt_src"] = "gps"
+        }
+        if let p = Barometer.shared.freshPressure { payload["pressure"] = (p * 10).rounded() / 10 }
 
         var req = URLRequest(url: AlcoveAPI.fullURL("/api/location/report"))
         req.httpMethod = "POST"
@@ -421,6 +433,56 @@ final class PhotoReporter {
                 taskID = .invalid
             }
         }.resume()
+    }
+}
+
+// MARK: - 气压计
+
+/// 手机里测气压的小东西。高一层楼气压低 0.1 百帕左右，所以上一层下一层都看得出来。
+/// altitude：苹果拿气压和卫星一起校出来的海拔，比光靠卫星准得多（差一两米）；这台手机没这本事就是 nil，用的地方回退卫星。
+/// relative：从开始测那一刻起高了多少米。几分钟内准到十几厘米，时间长了天气一变气压跟着变，会慢慢漂，所以只拿来量“这一下爬了多高”。
+/// 跟走路状态同一个“运动与健身”权限；她没给就一直是 nil，什么都不坏。
+final class Barometer: ObservableObject {
+    static let shared = Barometer()
+    private let meter = CMAltimeter()
+    private var started = false
+    @Published private(set) var altitude: Double?      // 海拔，米
+    private(set) var accuracy: Double?                 // 海拔大概差多少，米
+    private var altitudeAt = Date.distantPast
+    @Published private(set) var relative: Double?      // 从开始测起高了多少，米
+    private(set) var pressure: Double?                 // 气压，百帕
+    private var pressureAt = Date.distantPast
+
+    func start() {
+        guard !started else { return }
+        started = true
+        if CMAltimeter.isRelativeAltitudeAvailable() {
+            meter.startRelativeAltitudeUpdates(to: .main) { [weak self] d, _ in
+                guard let self, let d else { return }
+                self.relative = d.relativeAltitude.doubleValue
+                self.pressure = d.pressure.doubleValue * 10     // 手机给的是千帕
+                self.pressureAt = Date()
+            }
+        }
+        if CMAltimeter.isAbsoluteAltitudeAvailable() {
+            meter.startAbsoluteAltitudeUpdates(to: .main) { [weak self] d, _ in
+                guard let self, let d, d.accuracy >= 0 else { return }
+                self.accuracy = d.accuracy
+                self.altitude = d.altitude
+                self.altitudeAt = Date()
+            }
+        }
+    }
+
+    /// 一分钟以内测到的才算数，再旧的当没有
+    var freshAltitude: Double? { Date().timeIntervalSince(altitudeAt) < 60 ? altitude : nil }
+    var freshPressure: Double? { Date().timeIntervalSince(pressureAt) < 60 ? pressure : nil }
+
+    /// 这个点多高：气压计的优先，没有用卫星的，都没有就不知道
+    func heightAt(_ loc: CLLocation?) -> Double? {
+        if let a = freshAltitude { return a }
+        guard let l = loc, l.verticalAccuracy >= 0 else { return nil }
+        return l.altitude
     }
 }
 
