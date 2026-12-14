@@ -720,7 +720,7 @@ private struct TripHome: View {
     private static let ground = Color(red: 0xEF/255, green: 0xEF/255, blue: 0xED/255)
     private static let ink = Color(red: 0x1F/255, green: 0x20/255, blue: 0x24/255)
     private static let ink2 = Color(red: 0x3E/255, green: 0x40/255, blue: 0x48/255)
-    private static let mut = Color(red: 0x5C/255, green: 0x5F/255, blue: 0x69/255)   // 原来 7D808B，跟浅灰底糊成一片
+    private static let mut = Color(red: 0x7D/255, green: 0x80/255, blue: 0x8B/255)
 
     var body: some View {
         GeometryReader { geo in
@@ -1433,7 +1433,7 @@ private struct TripDay: View {
 
     private static let ink = Color(red: 0x1F/255, green: 0x20/255, blue: 0x24/255)
     private static let ink2 = Color(red: 0x4A/255, green: 0x4C/255, blue: 0x55/255)
-    private static let mut = Color(red: 0x5C/255, green: 0x5F/255, blue: 0x69/255)   // 原来 7D808B，跟浅灰底糊成一片
+    private static let mut = Color(red: 0x7D/255, green: 0x80/255, blue: 0x8B/255)
     private static let red = Color(red: 0xB3/255, green: 0x26/255, blue: 0x2B/255)
 
     var body: some View {
