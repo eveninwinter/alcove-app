@@ -300,6 +300,7 @@ struct NativeHouseSheet: View {
                     FarmGameView()
                 case .trip:
                     TripRoomView()
+                        .preferredColorScheme(.light)   // 旅行页只有浅色底：全屋黑夜时状态栏是白字，压在浅底上看不见
                 case .desk:
                     DeskRoomView()
                 case .bench:
