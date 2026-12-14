@@ -639,6 +639,7 @@ final class FPSnapshot {
     private var cache: [String: (UIImage, MKMapSnapshotter.Snapshot)] = [:]
 
     func make(_ coords: [CLLocationCoordinate2D], size: CGSize, pad: Double = 1.35) async -> (UIImage, MKMapSnapshotter.Snapshot)? {
+        let coords = coords.map(FPChina.onMap)
         guard let f = coords.first, size.width > 10, size.height > 10 else { return nil }
         let key = String(format: "%.5f,%.5f,%ld,%.0f,%.0f", f.latitude, f.longitude, coords.count, Double(size.width), Double(size.height))
         if let hit = cache[key] { return hit }
@@ -670,6 +671,202 @@ final class FPSnapshot {
         guard let cg = ctx.createCGImage(mono, from: ci.extent) else { return nil }
         return UIImage(cgImage: cg, scale: img.scale, orientation: .up)
     }
+}
+
+// MARK: - 真地图
+
+/// 苹果地图在国内底图用的是偏过的坐标（GCJ-02），手机定位给的是没偏的（WGS-84）。直接把轨迹画上去会整条歪出去几百米，
+/// 所以往地图上放的点都先过 onMap。到底偏不偏不靠猜：地图上系统自己那个“我在这”的点跟手机报的原始位置一比就知道，比出来记住。
+enum FPChina {
+    private static let key = "fpMapGCJ"
+    static var shift: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+
+    static func onMap(_ c: CLLocationCoordinate2D) -> CLLocationCoordinate2D { shift ? gcj(c) : c }
+
+    /// 地图上的“我”和手机原始定位离得近，说明地图不偏；跟偏过的离得近，说明地图偏。看不准就不改，改了返回 true
+    @discardableResult
+    static func learn(map u: CLLocationCoordinate2D, raw: CLLocation?) -> Bool {
+        guard let r = raw, r.horizontalAccuracy >= 0, r.horizontalAccuracy < 40,
+              abs(r.timestamp.timeIntervalSinceNow) < 15 else { return false }
+        let g = gcj(r.coordinate)
+        let here = CLLocation(latitude: u.latitude, longitude: u.longitude)
+        let off = CLLocation(latitude: g.latitude, longitude: g.longitude).distance(from: r)
+        guard off > 150 else { return false }       // 国外或者偏得太少，比不出来
+        let toG = here.distance(from: CLLocation(latitude: g.latitude, longitude: g.longitude))
+        let toR = here.distance(from: r)
+        let v: Bool
+        if toG < off / 3 { v = true } else if toR < off / 3 { v = false } else { return false }
+        if UserDefaults.standard.object(forKey: key) as? Bool == v { return false }
+        UserDefaults.standard.set(v, forKey: key)
+        return true
+    }
+
+    static func gcj(_ c: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        let lat = c.latitude, lon = c.longitude
+        if lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271 { return c }
+        let a = 6378245.0, ee = 0.00669342162296594323
+        let x = lon - 105, y = lat - 35
+        let wave = (20 * sin(6 * x * .pi) + 20 * sin(2 * x * .pi)) * 2 / 3
+        var dLat = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x)) + wave
+        dLat += (20 * sin(y * .pi) + 40 * sin(y / 3 * .pi)) * 2 / 3
+        dLat += (160 * sin(y / 12 * .pi) + 320 * sin(y * .pi / 30)) * 2 / 3
+        var dLon = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * sqrt(abs(x)) + wave
+        dLon += (20 * sin(x * .pi) + 40 * sin(x / 3 * .pi)) * 2 / 3
+        dLon += (150 * sin(x / 12 * .pi) + 300 * sin(x / 30 * .pi)) * 2 / 3
+        let rad = lat / 180 * .pi
+        var magic = sin(rad); magic = 1 - ee * magic * magic
+        let sq = sqrt(magic)
+        dLat = dLat * 180 / ((a * (1 - ee)) / (magic * sq) * .pi)
+        dLon = dLon * 180 / (a / sq * cos(rad) * .pi)
+        return CLLocationCoordinate2D(latitude: lat + dLat, longitude: lon + dLon)
+    }
+}
+
+/// 足迹首页的地图：苹果地图，能拖能捏，调淡、去掉店名。她自己是红点带水波，这一趟走过的画成墨线，起点一个圈，纸条贴在原地。
+/// 一打开先落到她身上；拖走了点「回到我」回来（recenter 加一）。insets 是上面标题、下面抽屉挡住的那截，回到我、指南针、比例尺都让开它。
+private struct FPLiveMap: UIViewRepresentable {
+    var track: [CLLocationCoordinate2D]
+    var notes: [FPNote]
+    var recenter: Int
+    var insets: UIEdgeInsets
+
+    func makeCoordinator() -> Coord { Coord() }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let m = MKMapView()
+        m.delegate = context.coordinator
+        m.overrideUserInterfaceStyle = .light
+        let cfg = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        cfg.pointOfInterestFilter = .excludingAll
+        m.preferredConfiguration = cfg
+        m.isPitchEnabled = false
+        m.showsCompass = true
+        m.showsScale = true
+        m.layoutMargins = insets
+        m.showsUserLocation = true
+        context.coordinator.map = m
+        context.coordinator.recenter = recenter
+        return m
+    }
+
+    func updateUIView(_ m: MKMapView, context: Context) {
+        if m.layoutMargins != insets { m.layoutMargins = insets }
+        let c = context.coordinator
+        c.sync(track: track, notes: notes)
+        if recenter != c.recenter { c.recenter = recenter; c.goHome(animated: true) }
+    }
+
+    @MainActor
+    final class Coord: NSObject, MKMapViewDelegate {
+        weak var map: MKMapView?
+        var recenter = 0
+        private var landed = false
+        private var track: [CLLocationCoordinate2D] = []
+        private var notes: [FPNote] = []
+        private var drawnKey = ""
+
+        func sync(track: [CLLocationCoordinate2D], notes: [FPNote]) {
+            self.track = track
+            self.notes = notes
+            redraw()
+        }
+
+        private func redraw(force: Bool = false) {
+            guard let m = map else { return }
+            let last = track.last.map { String(format: "%.6f,%.6f", $0.latitude, $0.longitude) } ?? ""
+            let key = "\(FPChina.shift)|\(track.count)|\(last)|" + notes.map(\.cid).joined(separator: ",")
+            guard force || key != drawnKey else { return }
+            drawnKey = key
+            m.removeOverlays(m.overlays)
+            m.removeAnnotations(m.annotations.filter { $0 is FPMapPin })
+            let pts = track.map(FPChina.onMap)
+            if pts.count > 1 {
+                let halo = MKPolyline(coordinates: pts, count: pts.count); halo.title = "halo"
+                m.addOverlay(halo)
+                m.addOverlay(MKPolyline(coordinates: pts, count: pts.count))
+            }
+            if let f = pts.first { m.addAnnotation(FPMapPin(coordinate: f, kind: .start)) }
+            for (i, n) in notes.enumerated() {
+                guard let la = n.lat, let lo = n.lon else { continue }
+                m.addAnnotation(FPMapPin(coordinate: FPChina.onMap(.init(latitude: la, longitude: lo)), kind: .note(i % 2 == 0 ? -9 : 7)))
+            }
+        }
+
+        /// 回到她身上，看得清附近几条街那么大
+        func goHome(animated: Bool) {
+            guard let m = map else { return }
+            guard let c = m.userLocation.location?.coordinate ?? FootprintStore.shared.here.map({ FPChina.onMap($0.coordinate) }) else { return }
+            m.setRegion(MKCoordinateRegion(center: c, latitudinalMeters: 700, longitudinalMeters: 700), animated: animated)
+        }
+
+        func mapView(_ m: MKMapView, didUpdate userLocation: MKUserLocation) {
+            let raw = [FootprintStore.shared.here, SensorReporter.shared.lastLocation].compactMap { $0 }.max { $0.timestamp < $1.timestamp }
+            if FPChina.learn(map: userLocation.coordinate, raw: raw) { redraw(force: true) }
+            guard !landed, userLocation.location != nil else { return }
+            landed = true
+            let pts = track.map(FPChina.onMap)
+            if pts.count > 1 {
+                // 录到一半回来：整趟加上她现在在的地方一起框进来
+                var r = MKMapRect.null
+                for p in pts + [userLocation.coordinate] { let q = MKMapPoint(p); r = r.union(MKMapRect(x: q.x, y: q.y, width: 1, height: 1)) }
+                let pad = max(r.width, r.height) * 0.15 + 400 * MKMapPointsPerMeterAtLatitude(userLocation.coordinate.latitude)
+                m.setVisibleMapRect(r.insetBy(dx: -pad, dy: -pad), animated: false)
+            } else {
+                goHome(animated: false)
+            }
+        }
+
+        func mapView(_ m: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
+            let r = MKPolylineRenderer(polyline: line)
+            r.lineCap = .round
+            r.lineJoin = .round
+            if line.title == "halo" {
+                r.strokeColor = UIColor.white.withAlphaComponent(0.85)
+                r.lineWidth = 7
+            } else {
+                r.strokeColor = UIColor(FPInk.ink)
+                r.lineWidth = 2.6
+            }
+            return r
+        }
+
+        func mapView(_ m: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            if annotation is MKUserLocation {
+                let v = m.dequeueReusableAnnotationView(withIdentifier: "me") ?? MKAnnotationView(annotation: annotation, reuseIdentifier: "me")
+                v.annotation = annotation
+                if v.subviews.isEmpty {
+                    let host = UIHostingController(rootView: FPRipple())
+                    host.view.backgroundColor = .clear
+                    host.view.isUserInteractionEnabled = false
+                    host.view.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+                    v.frame = host.view.frame
+                    v.addSubview(host.view)
+                }
+                v.canShowCallout = false
+                return v
+            }
+            guard let pin = annotation as? FPMapPin else { return nil }
+            let v = MKAnnotationView(annotation: pin, reuseIdentifier: nil)
+            let r: ImageRenderer<AnyView>
+            switch pin.kind {
+            case .start: r = ImageRenderer(content: AnyView(FPStartMark().padding(2)))
+            case .note(let tilt): r = ImageRenderer(content: AnyView(FPNoteMark(tilt: tilt).padding(6)))
+            }
+            r.scale = UIScreen.main.scale
+            v.image = r.uiImage
+            if case .note = pin.kind { v.centerOffset = CGPoint(x: 12, y: -10) }
+            v.canShowCallout = false
+            return v
+        }
+    }
+}
+
+private final class FPMapPin: NSObject, MKAnnotation {
+    enum Kind { case start, note(Double) }
+    let coordinate: CLLocationCoordinate2D
+    let kind: Kind
+    init(coordinate: CLLocationCoordinate2D, kind: Kind) { self.coordinate = coordinate; self.kind = kind }
 }
 
 // MARK: - 线
@@ -843,34 +1040,22 @@ struct FootprintsRoom: View {
     @State private var journalOpen = false
     @State private var detail: FPDetailTarget?
     @State private var listOpen = false
+    @State private var recenter = 0
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        GeometryReader { geo in
-            let size = geo.size
+        GeometryReader { _ in
             let rec = store.recording
-            let coords = (rec?.points ?? []).map(\.coord)
-            let canvas = CGRect(x: 40, y: TripSafe.top + 120, width: size.width - 110, height: max(200, size.height - TripSafe.top - 120 - 330))
-            let proj: FPProjector? = coords.isEmpty ? (store.here.map { FPProjector([$0.coordinate], in: canvas) }) : FPProjector(coords, in: canvas)
             ZStack(alignment: .topLeading) {
-                FPPaper(proj: proj).ignoresSafeArea()
-                if let p = proj {
-                    let pts = coords.map { p.point($0) }
-                    if pts.count > 1 {
-                        FPPath(pts: pts).stroke(FPInk.ink.opacity(0.12), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
-                        FPPath(pts: pts).stroke(FPInk.ink, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                    }
-                    if let f = pts.first { FPStartMark().position(f) }
-                    ForEach(store.notes.filter { $0.trackCid == rec?.cid && rec != nil && $0.lat != nil }) { n in
-                        FPNoteMark(tilt: n.cid.hashValue % 2 == 0 ? -9 : 7)
-                            .position(p.point(.init(latitude: n.lat!, longitude: n.lon!)))
-                    }
-                    if let h = store.here { FPRipple().position(p.point(h.coordinate)) }
-                }
+                FPLiveMap(track: (rec?.points ?? []).map(\.coord),
+                          notes: rec == nil ? [] : store.notes.filter { $0.trackCid == rec?.cid && $0.lat != nil && $0.lon != nil },
+                          recenter: recenter,
+                          insets: UIEdgeInsets(top: TripSafe.top + 56, left: 12, bottom: 290 + TripSafe.bottom, right: 12))
+                    .ignoresSafeArea()
                 // 几个弹出各挂在不同的东西上，不挤在同一个 view 上（1103 #4722 两个弹出挂一起只有一个生效）
                 topBar
                     .fullScreenCover(isPresented: $journalOpen) { FPJournalBook() }
-                sideButtons.frame(maxWidth: .infinity, alignment: .trailing).padding(.top, TripSafe.top + 66).padding(.trailing, 16)
+                sideButtons.frame(maxWidth: .infinity, alignment: .trailing).padding(.top, TripSafe.top + 58).padding(.trailing, 16)
                     .sheet(isPresented: $noteOpen) {
                         FPNoteSheet().presentationDetents([.large]).presentationBackground(Color(red: 0.965, green: 0.965, blue: 0.96))
                     }
@@ -883,6 +1068,7 @@ struct FootprintsRoom: View {
                     }
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
         .background(FPInk.paper.ignoresSafeArea())
         .onReceive(clock) { tick = $0 }
         .onAppear { NetWatch.shared.touch(); store.touch(); Barometer.shared.start(); Task { await NetWatch.shared.confirmBack(); await store.loadRemote() } }
@@ -907,7 +1093,7 @@ struct FootprintsRoom: View {
         }
         .padding(.leading, 6).padding(.trailing, 18).frame(height: 52)
         .fpGlass(26)
-        .padding(.leading, 16).padding(.top, TripSafe.top + 4)
+        .padding(.leading, 16).padding(.top, TripSafe.top - 4)
     }
 
     private var sideButtons: some View {
@@ -915,6 +1101,7 @@ struct FootprintsRoom: View {
             sideButton("纸条", "doc.text") { noteOpen = true }
             sideButton("游记", "book.closed") { journalOpen = true }
             sideButton("以前", "point.topleft.down.to.point.bottomright.curvepath") { listOpen = true }
+            sideButton("回到我", "location") { recenter += 1 }
         }
     }
 
@@ -1152,6 +1339,7 @@ private struct FPTrackDetail: View {
                 withAnimation(.easeInOut(duration: 1.6)) { drawn = 1 }
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
         .background(FPInk.paper.ignoresSafeArea())
         .task {
             if case .remote(let id) = target { remote = await store.fullTrack(id: id) }
@@ -1163,7 +1351,7 @@ private struct FPTrackDetail: View {
     }
 
     private func project(_ size: CGSize) -> (CLLocationCoordinate2D) -> CGPoint {
-        if let s = snap { return { s.1.point(for: $0) } }
+        if let s = snap { return { s.1.point(for: FPChina.onMap($0)) } }
         let p = FPProjector(coords, in: CGRect(x: 40, y: TripSafe.top + 90, width: size.width - 80, height: size.height - TripSafe.top - 140))
         return { p.point($0) }
     }
@@ -1205,7 +1393,7 @@ private struct FPTrackDetail: View {
         }
         .padding(.leading, 6).padding(.trailing, 18).frame(height: 52)
         .fpGlass(26)
-        .padding(.leading, 16).padding(.top, TripSafe.top + 4)
+        .padding(.leading, 16).padding(.top, TripSafe.top - 4)
     }
 
     private var timeLine: String {
@@ -1505,7 +1693,7 @@ private struct FPJournalBook: View {
                         .foregroundStyle(FPInk.ink).padding(.horizontal, 16).frame(height: 40).fpGlass(20)
                     }.buttonStyle(.plain)
                 }
-                .padding(.horizontal, 20).padding(.top, TripSafe.top + 4)
+                .padding(.horizontal, 20).padding(.top, TripSafe.top + 2)
                 Text("journal").font(FPInk.pin(44)).foregroundStyle(Color(red: 0.31, green: 0.33, blue: 0.36)).padding(.top, 2)
                 Text("游 记").font(FPInk.serif(12)).tracking(7).foregroundStyle(FPInk.sub)
                 if store.journals.isEmpty {
@@ -1539,6 +1727,7 @@ private struct FPJournalBook: View {
                 }
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
         .task { await store.loadRemote() }
         .fullScreenCover(isPresented: $writing, onDismiss: { Task { await store.loadRemote() } }) {
             FPJournalEditor(trackID: nil, place: "")
@@ -1633,7 +1822,7 @@ private struct FPJournalEditor: View {
                         Button(saving ? "存着…" : "存下") { Task { await save() } }
                             .font(FPInk.serif(14)).foregroundStyle(FPInk.ink).disabled(saving)
                     }
-                    .padding(.top, TripSafe.top + 8)
+                    .padding(.top, TripSafe.top + 12)
                     Text("journal").font(FPInk.pin(34)).foregroundStyle(Color(red: 0.31, green: 0.33, blue: 0.36)).padding(.top, 14)
                     TextField("起个名字", text: $title).font(FPInk.serif(18)).tracking(2).padding(.top, 14)
                     FPHair().padding(.vertical, 12)
@@ -1658,6 +1847,7 @@ private struct FPJournalEditor: View {
                 .padding(.horizontal, 22).padding(.bottom, 40)
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
         .onChange(of: picks) { _, items in
             Task {
                 var out: [UIImage] = []
