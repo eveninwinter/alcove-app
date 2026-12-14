@@ -50,6 +50,8 @@ private struct FPGlass: ViewModifier {
 
 extension View {
     fileprivate func fpGlass(_ r: CGFloat) -> some View { modifier(FPGlass(radius: r)) }
+    /// 足迹这几页只有浅色一套，不跟全屋黑夜走（毛玻璃、状态栏、弹出页都锁浅色）
+    fileprivate func fpLight() -> some View { environment(\.colorScheme, .light).preferredColorScheme(.light) }
 }
 
 /// 两头淡出的发丝线
@@ -1054,22 +1056,24 @@ struct FootprintsRoom: View {
                     .ignoresSafeArea()
                 // 几个弹出各挂在不同的东西上，不挤在同一个 view 上（1103 #4722 两个弹出挂一起只有一个生效）
                 topBar
-                    .fullScreenCover(isPresented: $journalOpen) { FPJournalBook() }
+                    .fullScreenCover(isPresented: $journalOpen) { FPJournalBook().fpLight() }
                 sideButtons.frame(maxWidth: .infinity, alignment: .trailing).padding(.top, TripSafe.top + 58).padding(.trailing, 16)
                     .sheet(isPresented: $noteOpen) {
-                        FPNoteSheet().presentationDetents([.large]).presentationBackground(Color(red: 0.965, green: 0.965, blue: 0.96))
+                        FPNoteSheet().fpLight().presentationDetents([.large]).presentationBackground(Color(red: 0.965, green: 0.965, blue: 0.96))
                     }
                 VStack { Spacer(); drawer(rec) }.ignoresSafeArea(edges: .bottom)
-                    .fullScreenCover(item: $detail) { d in FPTrackDetail(target: d) }
+                    .fullScreenCover(item: $detail) { d in FPTrackDetail(target: d).fpLight() }
                 Color.clear.frame(width: 1, height: 1)
                     .sheet(isPresented: $listOpen) {
                         FPTrackList(open: { d in listOpen = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { detail = d } })
+                            .fpLight()
                             .presentationDetents([.medium, .large]).presentationBackground(Color(red: 0.965, green: 0.965, blue: 0.96))
                     }
             }
         }
         .ignoresSafeArea(.container, edges: .top)
         .background(FPInk.paper.ignoresSafeArea())
+        .fpLight()
         .onReceive(clock) { tick = $0 }
         .onAppear { NetWatch.shared.touch(); store.touch(); Barometer.shared.start(); Task { await NetWatch.shared.confirmBack(); await store.loadRemote() } }
     }
@@ -1346,7 +1350,7 @@ private struct FPTrackDetail: View {
             else if let l = local, let id = l.serverID { remote = await store.fullTrack(id: id) }
         }
         .fullScreenCover(isPresented: $writing) {
-            FPJournalEditor(trackID: remote?.id ?? local?.serverID, place: remote?.place ?? local?.place ?? "")
+            FPJournalEditor(trackID: remote?.id ?? local?.serverID, place: remote?.place ?? local?.place ?? "").fpLight()
         }
     }
 
@@ -1730,7 +1734,7 @@ private struct FPJournalBook: View {
         .ignoresSafeArea(.container, edges: .top)
         .task { await store.loadRemote() }
         .fullScreenCover(isPresented: $writing, onDismiss: { Task { await store.loadRemote() } }) {
-            FPJournalEditor(trackID: nil, place: "")
+            FPJournalEditor(trackID: nil, place: "").fpLight()
         }
     }
 }
@@ -2012,7 +2016,7 @@ struct FootprintMessageCard: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
-        .fullScreenCover(item: $open) { d in FPTrackDetail(target: d) }
+        .fullScreenCover(item: $open) { d in FPTrackDetail(target: d).fpLight() }
     }
     private var times: String {
         guard let a = card.started.flatMap(FPTime.parse) else { return "" }
