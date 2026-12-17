@@ -353,9 +353,6 @@ struct NativeWindowView: View {
     @State private var showDays = false
     // 0927 她挑的效果图：一幅一屏 / 目录 两种看法；目录里分 今天 / 往期 / 我们留过言的
     @State private var gridMode = false
-    // 1008 她要的第三栏「审美积累」：Are.na 图板里每天挑九张（后端 aesthetic.py）
-    @State private var aestheticMode = false
-    @StateObject private var aesthetic = AestheticStore()
     // 1012 第二期第四栏「待读」：文字的东西＋他自己留的搜索词（后端 reading.py）
     @State private var readingMode = false
     @StateObject private var reading = ReadingStore()
@@ -381,14 +378,12 @@ struct NativeWindowView: View {
             paper.paper.ignoresSafeArea()
             VStack(spacing: 0) {
                 header
-                if store.cards.isEmpty && !gridMode && !aestheticMode && !readingMode {
+                if store.cards.isEmpty && !gridMode && !readingMode {
                     emptyState
                 } else {
                     dateline
                     if readingMode {
                         ReadingBoard(store: reading, paper: paper, bottomPad: max(safeBottom, 10) + 20)
-                    } else if aestheticMode {
-                        AestheticBoard(store: aesthetic, paper: paper, bottomPad: max(safeBottom, 10) + 20)
                     } else if gridMode {
                         catalog
                     } else {
@@ -494,15 +489,14 @@ struct NativeWindowView: View {
 
     private var dateline: some View {
         HStack {
-            Text(readingMode ? "\(Self.cn(reading.items.count))条待读" : aestheticMode ? (aesthetic.day.isEmpty ? "" : cnDay(aesthetic.day))
+            Text(readingMode ? "\(Self.cn(reading.items.count))条待读"
                  : (store.day.isEmpty ? "" : "\(cnDay(store.day)) · 今天\(Self.cn(store.cards.count))幅"))
                 .font(WindowFont.swiftUI(12)).tracking(1.5).foregroundColor(paper.inkSoft)
                 .lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 8)
             HStack(spacing: 0) {
-                modeButton("一幅一屏", on: !gridMode && !aestheticMode && !readingMode) { gridMode = false; aestheticMode = false; readingMode = false }
-                modeButton("目录", on: gridMode && !aestheticMode && !readingMode) { gridMode = true; aestheticMode = false; readingMode = false }
-                modeButton("审美积累", on: aestheticMode && !readingMode) { aestheticMode = true; readingMode = false }
+                modeButton("一幅一屏", on: !gridMode && !readingMode) { gridMode = false; readingMode = false }
+                modeButton("目录", on: gridMode && !readingMode) { gridMode = true; readingMode = false }
                 modeButton("待读", on: readingMode) { readingMode = true }
             }
             .overlay(Capsule().stroke(paper.rule, lineWidth: 1))
@@ -829,11 +823,11 @@ private struct WindowPlate: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Capsule().fill(paper.rule).frame(width: 30, height: 2.5)
                         .frame(maxWidth: .infinity)
-                    Text("\(card.number)  ·  \(card.sourceName)")
-                        .font(WindowFont.smallCaps(9.5)).tracking(2.2).foregroundColor(paper.rubric)
+                    Text("\(card.number) · \(card.sourceName)")
+                        .font(ReadingMono.font(10)).tracking(0.6).foregroundColor(paper.inkSoft)
                         .lineLimit(1).minimumScaleFactor(0.7)
                     Text(card.displayTitle)
-                        .font(WindowFont.swiftUI(24, bold: true)).foregroundColor(paper.ink)
+                        .font(WindowFont.swiftUI(23)).foregroundColor(paper.ink)
                         .lineLimit(2).minimumScaleFactor(0.75).lineSpacing(3)
                     // 1016：标题下面原来空一大块，放讲解的头一两句，点进去看全文
                     if !Self.lead(card.displayBody).isEmpty {
@@ -894,10 +888,10 @@ private struct WindowCardPage: View {
                         .onTapGesture { zoom = true }
 
                         VStack(alignment: .leading, spacing: 14) {
-                            Text("\(card.number)  ·  \(card.sourceName)")
-                                .font(WindowFont.smallCaps(10)).tracking(2.2).foregroundColor(paper.rubric)
+                            Text("\(card.number) · \(card.sourceName)")
+                                .font(ReadingMono.font(10)).tracking(0.6).foregroundColor(paper.inkSoft)
                             Text(card.displayTitle)
-                                .font(WindowFont.swiftUI(27, bold: true)).foregroundColor(paper.ink).lineSpacing(5)
+                                .font(WindowFont.swiftUI(25)).foregroundColor(paper.ink).lineSpacing(5)
                                 .fixedSize(horizontal: false, vertical: true)
                             if !card.titleZh.isEmpty && card.titleZh != card.title {
                                 Text(card.title).font(.system(size: 14, design: .serif).italic()).foregroundColor(paper.inkSoft)
@@ -1032,313 +1026,6 @@ private struct WindowCardPage: View {
     }
 }
 
-// MARK: - 1008 审美积累（效果图 /root/workroom/mock/aesthetic/mock.jpg，她说「行」）
-
-struct AestheticPin: Identifiable, Equatable {
-    let id: String
-    let caption: String
-    let boardTitle: String
-    let boardZh: String
-    let imageUrl: String
-    let thumbUrl: String
-    let width: Int
-    let height: Int
-    let why: String
-    /// 1009 她要审美积累也能批注，跟一幅一屏同一张表、同一个接口（card_id 填 pin_id）
-    let comments: [WindowComment]
-
-    init?(json: [String: Any]) {
-        guard let id = json["pin_id"] as? String, let image = json["image_url"] as? String else { return nil }
-        self.id = id
-        caption = json["caption"] as? String ?? ""
-        boardTitle = json["board_title"] as? String ?? ""
-        boardZh = json["board_zh"] as? String ?? ""
-        imageUrl = image
-        thumbUrl = json["thumb_url"] as? String ?? image
-        width = json["width"] as? Int ?? 0
-        height = json["height"] as? Int ?? 0
-        why = json["why"] as? String ?? ""
-        comments = (json["comments"] as? [[String: Any]] ?? []).compactMap(WindowComment.init(json:))
-    }
-
-    var imageURL: URL? { AlbumAPI.imageURL("/api" + imageUrl) }
-    var thumbURL: URL? { AlbumAPI.imageURL("/api" + thumbUrl) }
-    /// 高 / 宽，压在 0.5～2.2 之间，免得超长图把一列撑爆
-    var ratio: CGFloat {
-        guard width > 0, height > 0 else { return 1.2 }
-        return min(2.2, max(0.5, CGFloat(height) / CGFloat(width)))
-    }
-}
-
-final class AestheticStore: ObservableObject {
-    @Published var day = ""
-    @Published var pins: [AestheticPin] = []
-    @Published var loaded = false
-
-    func load(day: String? = nil) async {
-        let q = (day ?? "").isEmpty ? "" : "?day=\(day!)"
-        if let d = try? await NativeHouseAPI.object("/api/window/aesthetic\(q)") {
-            self.day = d["day"] as? String ?? ""
-            pins = (d["pins"] as? [[String: Any]] ?? []).compactMap(AestheticPin.init(json:))
-        }
-        loaded = true
-    }
-
-    func comment(_ id: String, text: String) async -> Bool {
-        let body: [String: Any] = ["card_id": id, "author": "陈霁", "text": text]
-        guard (try? await NativeHouseAPI.object("/api/window/comment", method: "POST", body: body)) != nil else { return false }
-        await load(day: day)
-        return true
-    }
-}
-
-private struct AestheticBoard: View {
-    @ObservedObject var store: AestheticStore
-    let paper: WindowPaper
-    let bottomPad: CGFloat
-    @State private var opened: AestheticPin?
-
-    private static func cn(_ n: Int) -> String {
-        let d = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
-        if n < 10 { return d[max(0, n)] }
-        if n < 20 { return "十" + (n % 10 == 0 ? "" : d[n % 10]) }
-        return "\(n)"
-    }
-
-    /// 两列按图的高矮贪心分：每张放进当前更矮的那列（跟效果图一样错落）
-    private var columns: ([AestheticPin], [AestheticPin]) {
-        var l: [AestheticPin] = [], r: [AestheticPin] = []
-        var hl: CGFloat = 0, hr: CGFloat = 0
-        for p in store.pins {
-            if hl <= hr { l.append(p); hl += p.ratio + 0.25 } else { r.append(p); hr += p.ratio + 0.25 }
-        }
-        return (l, r)
-    }
-
-    private var boardLine: String {
-        var names: [String] = []
-        for p in store.pins where !p.boardZh.isEmpty && !names.contains(p.boardZh) { names.append(p.boardZh) }
-        return names.prefix(4).joined(separator: "、")
-    }
-
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    (Text("审美积累") + Text("。").foregroundColor(paper.rubric))
-                        .font(WindowFont.swiftUI(26, bold: true)).tracking(1)
-                    Text("A CABINET OF PRETTY THINGS").font(WindowFont.smallCaps(8.5)).tracking(2.6)
-                        .foregroundColor(paper.rubric)
-                    Group {
-                        if store.pins.isEmpty {
-                            Text(store.loaded ? "今天的还在挑，过一会儿再来。" : "")
-                        } else {
-                            Text("今天从\(boardLine)几个图板里，挑了\(Self.cn(store.pins.count))幅。\n点开看大图、留批注，长按收进相册。")
-                        }
-                    }
-                    .font(WindowFont.swiftUI(12)).foregroundColor(paper.inkSoft).lineSpacing(5)
-                    .padding(.top, 4)
-                }
-                .padding(.horizontal, 22).padding(.top, 14)
-                Text("❦").font(.system(size: 14)).foregroundColor(paper.rubric)
-                    .frame(maxWidth: .infinity).padding(.top, 12).padding(.bottom, 12)
-                let cols = columns
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(spacing: 16) { ForEach(cols.0) { pin($0) } }
-                    VStack(spacing: 16) { ForEach(cols.1) { pin($0) } }
-                }
-                .padding(.horizontal, 16)
-            }
-            .padding(.bottom, bottomPad)
-        }
-        .task { if !store.loaded { await store.load() } }
-        .refreshable { await store.load() }
-        .fullScreenCover(item: $opened) { p in AestheticPinPage(store: store, pinId: p.id, paper: paper) }
-    }
-
-    private func pin(_ p: AestheticPin) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear
-                .aspectRatio(1 / p.ratio, contentMode: .fit)
-                .overlay {
-                    CachedPhaseImage(url: p.thumbURL ?? p.imageURL) { phase in
-                        switch phase {
-                        case .success(let image): image.resizable().aspectRatio(contentMode: .fill)
-                        default: paper.paperDeep
-                        }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .onTapGesture { opened = p }
-                .contextMenu {
-                    Button {
-                        if let u = p.imageURL { Task { await PhotoLibrarySaver.save(u) } }
-                    } label: { Label("存到手机相册", systemImage: "square.and.arrow.down") }
-                }
-            if !p.caption.isEmpty {
-                Text(p.caption).font(WindowFont.swiftUI(12.5)).tracking(0.5).foregroundColor(paper.ink)
-                    .lineLimit(2).padding(.top, 7)
-            }
-            if !p.boardTitle.isEmpty {
-                Text("FROM · \(p.boardTitle.uppercased())").font(WindowFont.smallCaps(7)).tracking(1.8)
-                    .foregroundColor(paper.inkSoft).lineLimit(1).padding(.top, 3)
-            }
-            if !p.comments.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: "text.bubble").font(.system(size: 9.5))
-                    Text("\(p.comments.count)").font(WindowFont.swiftUI(11))
-                }
-                .foregroundColor(paper.inkSoft).padding(.top, 4)
-            }
-        }
-    }
-}
-
-/// 1009 点开一张审美积累：跟一幅一屏的「一页图录」一个样子——大图（点了全屏放大）、标题、出处、批注、底下留字栏
-private struct AestheticPinPage: View {
-    @ObservedObject var store: AestheticStore
-    let pinId: String
-    let paper: WindowPaper
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft = ""
-    @State private var sending = false
-    @State private var zoom = false
-    @FocusState private var focused: Bool
-
-    private var pin: AestheticPin? { store.pins.first { $0.id == pinId } }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            paper.paper.ignoresSafeArea()
-            if let pin {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        CachedPhaseImage(url: pin.imageURL) { phase in
-                            switch phase {
-                            case .success(let image): image.resizable().aspectRatio(contentMode: .fit)
-                            default: paper.paperDeep.frame(height: 280).overlay(ProgressView().tint(paper.inkSoft))
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture { zoom = true }
-                        .contextMenu {
-                            Button {
-                                if let u = pin.imageURL { Task { await PhotoLibrarySaver.save(u) } }
-                            } label: { Label("存到手机相册", systemImage: "square.and.arrow.down") }
-                        }
-
-                        VStack(alignment: .leading, spacing: 14) {
-                            if !pin.boardTitle.isEmpty {
-                                Text("审美积累  ·  FROM \(pin.boardTitle.uppercased())")
-                                    .font(WindowFont.smallCaps(10)).tracking(2.2).foregroundColor(paper.rubric)
-                            }
-                            Text(pin.caption.isEmpty ? "无题" : pin.caption)
-                                .font(WindowFont.swiftUI(27, bold: true)).foregroundColor(paper.ink).lineSpacing(5)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !pin.why.isEmpty {
-                                Text(pin.why).font(WindowFont.swiftUI(15)).foregroundColor(paper.inkSoft).lineSpacing(6)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            ornament
-                            marginalia(pin)
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.top, 22)
-                        .padding(.bottom, 40)
-                    }
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .ignoresSafeArea(edges: .top)   // 1016 跟图录页一样：图直接顶上去，✕ 不动
-                .safeAreaInset(edge: .bottom, spacing: 0) { commentBar(pin) }
-            }
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(paper.ink)
-                    .frame(width: 36, height: 36)
-                    .background(.ultraThinMaterial, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, 16).padding(.top, 8)
-            .accessibilityLabel("合上")
-        }
-        .fullScreenCover(isPresented: $zoom) {
-            WindowZoomView(url: pin?.imageURL)
-        }
-    }
-
-    private var ornament: some View {
-        HStack(spacing: 12) {
-            Rectangle().fill(paper.rule).frame(height: 0.6)
-            Text("❦").font(.system(size: 15, design: .serif)).foregroundColor(paper.rubric.opacity(0.8))
-            Rectangle().fill(paper.rule).frame(height: 0.6)
-        }
-        .padding(.vertical, 6)
-    }
-
-    /// 页边批注：两个人的留言（照抄一页图录那段）
-    private func marginalia(_ pin: AestheticPin) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("批 注").font(WindowFont.swiftUI(15, bold: true)).tracking(6).foregroundColor(paper.ink)
-            if pin.comments.isEmpty {
-                Text("还没有人在这一页留字。").font(WindowFont.swiftUI(13)).foregroundColor(paper.inkSoft)
-            }
-            ForEach(pin.comments) { c in
-                HStack(alignment: .top, spacing: 12) {
-                    Rectangle().fill(c.author == "陈璟" ? paper.rubric : paper.inkSoft.opacity(0.6)).frame(width: 1.5)
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Text(c.author).font(WindowFont.swiftUI(13, bold: true)).foregroundColor(paper.ink)
-                            Text(c.shortTime).font(.system(size: 10.5, design: .serif)).foregroundColor(paper.inkSoft)
-                        }
-                        Text(c.text).font(WindowFont.swiftUI(15)).foregroundColor(paper.ink).lineSpacing(6)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func commentBar(_ pin: AestheticPin) -> some View {
-        HStack(spacing: 10) {
-            TextField("在这一页留字……", text: $draft, axis: .vertical)
-                .lineLimit(1...4)
-                .font(WindowFont.swiftUI(15))
-                .foregroundColor(paper.ink)
-                .focused($focused)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(paper.paperDeep, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            Button {
-                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty, !sending else { return }
-                sending = true
-                Task {
-                    if await store.comment(pin.id, text: text) { draft = ""; focused = false }
-                    sending = false
-                }
-            } label: {
-                Group {
-                    if sending { ProgressView().tint(paper.paper) }
-                    else { Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)) }
-                }
-                .foregroundColor(paper.paper)
-                .frame(width: 38, height: 38)
-                .background(paper.rubric.opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 1), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("留字")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
-        .background(paper.paper.opacity(0.96))
-        .overlay(alignment: .top) { Rectangle().fill(paper.rule).frame(height: 0.6) }
-    }
-}
-
 /// 点图全屏：黑底、双指放大、双击复原
 private struct WindowZoomView: View {
     let url: URL?
@@ -1367,7 +1054,7 @@ private struct WindowZoomView: View {
     }
 }
 
-// MARK: - 1012 第二期：待读（文字的东西）＋ 他自己留的词（后端 reading.py）
+// MARK: - 待读（后端 reading.py）：照 Mutual 资讯排——推荐 / 探索 / 他夹的，右上阅读记录、随笔、阅读兴趣
 
 struct ReadingNote: Identifiable, Equatable {
     let id: String
@@ -1385,6 +1072,8 @@ struct ReadingItem: Identifiable, Equatable {
     let url: String
     let readState: String
     let trackQuery: String
+    /// 陈霁 / 陈璟：这个词是谁留的
+    let trackOwner: String
     let fetchedAt: String
     let notes: [ReadingNote]
     /// 1017 #4007：后端抓的正文——ok 有整篇中文 / long 太长没翻 / none 没抓到 / 空＝还在排队
@@ -1392,6 +1081,9 @@ struct ReadingItem: Identifiable, Equatable {
     let bodyChars: Int
     /// 1019 #4083 她：文章自己的发布日期（后端统一成北京时间 YYYY-MM-DD，认不出来是空）
     let publishedDay: String
+    /// 原文页的封面图（后端存进 window_media；论文和抓不到的没有）
+    let imageUrl: String
+    let thumbUrl: String
 
     init?(json: [String: Any]) {
         guard let id = json["item_id"] as? String else { return nil }
@@ -1405,10 +1097,13 @@ struct ReadingItem: Identifiable, Equatable {
         url = json["url"] as? String ?? ""
         readState = json["read_state"] as? String ?? "unread"
         trackQuery = json["track_query"] as? String ?? ""
+        trackOwner = json["track_owner"] as? String ?? ""
         fetchedAt = json["fetched_at"] as? String ?? ""
         bodyState = json["body_state"] as? String ?? ""
         bodyChars = json["body_chars"] as? Int ?? 0
         publishedDay = json["published_day"] as? String ?? ""
+        imageUrl = json["image_url"] as? String ?? ""
+        thumbUrl = json["thumb_url"] as? String ?? ""
         notes = (json["notes"] as? [[String: Any]] ?? []).compactMap {
             guard let nid = $0["note_id"] as? String else { return nil }
             return ReadingNote(id: nid, author: $0["author"] as? String ?? "", text: $0["text"] as? String ?? "",
@@ -1427,6 +1122,7 @@ extension ReadingItem {
     }
     /// 1017 她：「一眼看过去我不知道看什么」——英文来源名后面跟一个中文门类
     var topic: String {
+        if !trackQuery.isEmpty { return trackOwner == "陈霁" ? "你在追" : "他在追" }
         switch source {
         case "anthropic", "openai": return "AI 公司"
         case "arxiv": return "论文"
@@ -1437,6 +1133,46 @@ extension ReadingItem {
         default: return ""
         }
     }
+    /// 等宽小字那行的来源名：大写全称换成平常写法，搜来的网址去掉 https://
+    var sourceLabel: String {
+        switch source {
+        case "anthropic": return "Anthropic"
+        case "openai": return "OpenAI"
+        case "arxiv": return "arXiv"
+        case "pdr": return "Public Domain Review"
+        case "mongabay": return "Mongabay"
+        default:
+            var s = sourceName
+            for p in ["HTTPS://", "HTTP://", "https://", "http://", "WWW.", "www."] where s.hasPrefix(p) {
+                s = String(s.dropFirst(p.count))
+            }
+            return s.hasSuffix("/") ? String(s.dropLast()).lowercased() : (s.contains(".") ? s.lowercased() : s)
+        }
+    }
+    /// 「3 小时前」「8 天前」「12.09」：今天发的按进来的时间算，以前的按发布日期算
+    var agoLabel: String {
+        let cst = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = cst
+        let f = DateFormatter()
+        f.calendar = cal
+        f.timeZone = cst
+        f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date())
+        if publishedDay.isEmpty || publishedDay == today {
+            let iso = ISO8601DateFormatter()
+            guard let t = iso.date(from: fetchedAt) else { return "" }
+            let h = Int(Date().timeIntervalSince(t) / 3600)
+            return h < 1 ? "刚刚" : h < 24 ? "\(h) 小时前" : "\(h / 24) 天前"
+        }
+        guard let d = f.date(from: publishedDay), let t = f.date(from: today) else { return "" }
+        let days = cal.dateComponents([.day], from: d, to: t).day ?? 0
+        if days < 30 { return "\(max(days, 1)) 天前" }
+        let p = publishedDay.split(separator: "-")
+        return p.count == 3 ? "\(Int(p[1]) ?? 0).\(Int(p[2]) ?? 0)" : ""
+    }
+    var imageURL: URL? { imageUrl.isEmpty ? nil : AlbumAPI.imageURL("/api" + imageUrl) }
+    var thumbURL: URL? { thumbUrl.isEmpty ? nil : AlbumAPI.imageURL("/api" + thumbUrl) }
     var hasBody: Bool { bodyState == "ok" }
     /// 正文按百位取整「约 1,900 字」；摘要是准数
     var badgeCount: String {
@@ -1450,7 +1186,7 @@ extension ReadingItem {
     }
 }
 
-/// 1017 #4007 每行右上角的小胶囊：实线「正文 约 X 字」、虚线「只有摘要 X 字」
+/// 文章页标题下面的小胶囊：实线「正文 约 X 字」、虚线「只有摘要 X 字」
 private struct ReadingBadge: View {
     let full: Bool
     var count: String? = nil
@@ -1466,30 +1202,79 @@ private struct ReadingBadge: View {
     }
 }
 
+/// 等宽小字（来源 · 时间）
+private enum ReadingMono {
+    static func font(_ size: CGFloat = 9.5) -> Font { .system(size: size, weight: .regular, design: .monospaced) }
+}
+
 struct ReadingTrack: Identifiable, Equatable {
     let id: String
     let query: String
     let everyHours: Int
     let active: Bool
+    let owner: String
+}
+
+/// 他夹给她的一篇
+struct ReadingGift: Identifiable, Equatable {
+    let id: String
+    let note: String
+    let createdAt: String
+    let openedAt: String
+    let item: ReadingItem
+
+    init?(json: [String: Any]) {
+        guard let id = json["gift_id"] as? String,
+              let it = (json["item"] as? [String: Any]).flatMap(ReadingItem.init(json:)) else { return nil }
+        self.id = id
+        note = json["note"] as? String ?? ""
+        createdAt = json["created_at"] as? String ?? ""
+        openedAt = json["opened_at"] as? String ?? ""
+        item = it
+    }
+    var opened: Bool { !openedAt.isEmpty }
+    /// 「12.17 07:40」
+    var whenLabel: String {
+        let s = String(createdAt.dropFirst(5).prefix(11)).replacingOccurrences(of: "T", with: " ")
+        return s.replacingOccurrences(of: "-", with: ".")
+    }
 }
 
 final class ReadingStore: ObservableObject {
     @Published var items: [ReadingItem] = []
     @Published var tracks: [ReadingTrack] = []
+    @Published var gifts: [ReadingGift] = []
     @Published var loaded = false
+
+    var unopenedGifts: Int { gifts.filter { !$0.opened }.count }
+    var hisTracks: [ReadingTrack] { tracks.filter { $0.owner != "陈霁" } }
+    var herTracks: [ReadingTrack] { tracks.filter { $0.owner == "陈霁" } }
+
+    /// 文章页按编号找：清单里的，或者夹过来但已经过了七天的
+    func item(_ id: String) -> ReadingItem? {
+        items.first { $0.id == id } ?? gifts.first { $0.item.id == id }?.item
+    }
 
     func load() async {
         if let d = try? await NativeHouseAPI.object("/api/window/reading") {
             items = (d["items"] as? [[String: Any]] ?? []).compactMap(ReadingItem.init(json:))
         }
+        if let d = try? await NativeHouseAPI.object("/api/window/reading/gifts") {
+            gifts = (d["gifts"] as? [[String: Any]] ?? []).compactMap(ReadingGift.init(json:))
+        }
+        await loadTracks()
+        loaded = true
+    }
+
+    func loadTracks() async {
         if let d = try? await NativeHouseAPI.object("/api/window/tracks") {
             tracks = (d["tracks"] as? [[String: Any]] ?? []).compactMap {
                 guard let id = $0["track_id"] as? String else { return nil }
                 return ReadingTrack(id: id, query: $0["query"] as? String ?? "",
-                                    everyHours: $0["every_hours"] as? Int ?? 24, active: ($0["active"] as? Int ?? 1) == 1)
+                                    everyHours: $0["every_hours"] as? Int ?? 24, active: ($0["active"] as? Int ?? 1) == 1,
+                                    owner: $0["owner"] as? String ?? "陈璟")
             }.filter(\.active)
         }
-        loaded = true
     }
 
     func note(_ id: String, text: String) async -> Bool {
@@ -1498,6 +1283,45 @@ final class ReadingStore: ObservableObject {
         await load()
         return true
     }
+
+    func openGift(_ id: String) async {
+        _ = try? await NativeHouseAPI.object("/api/window/reading/gift/open", method: "POST", body: ["id": id])
+        if let d = try? await NativeHouseAPI.object("/api/window/reading/gifts") {
+            gifts = (d["gifts"] as? [[String: Any]] ?? []).compactMap(ReadingGift.init(json:))
+        }
+    }
+
+    func addTrack(_ q: String) async -> Bool {
+        let ok = (try? await NativeHouseAPI.object("/api/window/tracks/add", method: "POST", body: ["query": q])) != nil
+        await loadTracks()
+        return ok
+    }
+
+    func stopTrack(_ id: String) async {
+        _ = try? await NativeHouseAPI.object("/api/window/tracks/stop", method: "POST", body: ["id": id])
+        await loadTracks()
+    }
+}
+
+/// 她在手机上点开过的、她挑的喜欢的门类：都只记在手机本地
+private enum ReadingLocal {
+    static let openedKey = "readingOpenedIDs"     // 「编号|时间」逗号连起来，新的在前，留 300 条
+    static let topicsKey = "readingTopics"
+
+    static func opened(_ raw: String) -> [(id: String, at: String)] {
+        raw.split(separator: ",").compactMap { part -> (id: String, at: String)? in
+            let p = part.split(separator: "|", maxSplits: 1).map(String.init)
+            guard p.count == 2 else { return nil }
+            return (id: p[0], at: p[1])
+        }
+    }
+    static func touch(_ raw: String, id: String) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "MM.dd HH:mm"
+        let rest = opened(raw).filter { $0.id != id }.prefix(299).map { "\($0.id)|\($0.at)" }
+        return (["\(id)|\(f.string(from: Date()))"] + rest).joined(separator: ",")
+    }
+    static let allTopics = ["AI 公司", "环境新闻", "老书老画", "论文", "新闻"]
 }
 
 private struct ReadingBoard: View {
@@ -1505,115 +1329,639 @@ private struct ReadingBoard: View {
     let paper: WindowPaper
     let bottomPad: CGFloat
     @State private var opened: ReadingItem?
+    @State private var tab = 0                 // 0 推荐 / 1 探索 / 2 他夹的
+    @State private var query = ""
+    @State private var topic = ""              // 探索里点的门类，空＝全部
+    @State private var sheet: ReadingSheet?
+    @AppStorage(ReadingLocal.openedKey) private var openedRaw = ""
+    @AppStorage(ReadingLocal.topicsKey) private var topicsRaw = ""
 
-    private static func every(_ h: Int) -> String {
-        if h % 24 == 0 { return h == 24 ? "每天" : "每 \(h / 24) 天" }
-        return "每 \(h) 小时"
+    enum ReadingSheet: String, Identifiable {
+        case history, notes, interest
+        var id: String { rawValue }
+    }
+
+    private var likedTopics: Set<String> { Set(topicsRaw.split(separator: ",").map(String.init)) }
+
+    /// 推荐：喜欢的门类排前面；同一批里各家轮着来，不让一家刷屏；有图的第一篇做头条
+    private var recommended: [ReadingItem] {
+        let liked = likedTopics
+        func interleave(_ xs: [ReadingItem]) -> [ReadingItem] {
+            var queues: [String: [ReadingItem]] = [:]
+            var order: [String] = []
+            for it in xs {
+                if queues[it.source] == nil { order.append(it.source) }
+                queues[it.source, default: []].append(it)
+            }
+            var out: [ReadingItem] = []
+            while out.count < xs.count {
+                for s in order where !(queues[s] ?? []).isEmpty {
+                    out.append(queues[s]!.removeFirst())
+                }
+            }
+            return out
+        }
+        let unread = store.items.filter { $0.readState == "unread" }
+        let read = store.items.filter { $0.readState != "unread" }
+        var list = interleave(unread.filter { liked.contains($0.topic) }) + interleave(unread.filter { !liked.contains($0.topic) })
+            + read
+        if let i = list.prefix(6).firstIndex(where: { $0.thumbURL != nil }), i > 0 {
+            list.insert(list.remove(at: i), at: 0)
+        }
+        return list
+    }
+
+    private var exploreTopics: [String] {
+        var seen: [String] = []
+        for it in store.items where !it.topic.isEmpty && !seen.contains(it.topic) { seen.append(it.topic) }
+        return seen
+    }
+
+    private var explored: [ReadingItem] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return store.items.filter { it in
+            (topic.isEmpty || it.topic == topic)
+                && (q.isEmpty || it.title.lowercased().contains(q) || it.summary.lowercased().contains(q)
+                    || it.sourceLabel.lowercased().contains(q) || it.trackQuery.lowercased().contains(q))
+        }
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    (Text("待读") + Text("。").foregroundColor(paper.rubric))
-                        .font(WindowFont.swiftUI(26, bold: true)).tracking(1)
-                    Text("THINGS TO READ, SLOWLY").font(WindowFont.smallCaps(8.5)).tracking(2.6)
-                        .foregroundColor(paper.rubric)
-                    Text(store.items.isEmpty ? (store.loaded ? "还没有新的，过一会儿再来。" : "")
-                         : "文字的东西放这里，留七天，不用当场读完。")
-                        .font(WindowFont.swiftUI(12)).foregroundColor(paper.inkSoft).lineSpacing(5)
-                        .padding(.top, 4)
-                    if !store.items.isEmpty {
-                        HStack(spacing: 14) {
-                            HStack(spacing: 5) {
-                                ReadingBadge(full: true, paper: paper)
-                                Text("点开能读整篇中文")
-                            }
-                            HStack(spacing: 5) {
-                                ReadingBadge(full: false, paper: paper)
-                                Text("原文太长或没抓到")
-                            }
-                        }
-                        .font(WindowFont.swiftUI(10.5)).foregroundColor(paper.inkSoft)
-                        .padding(.top, 4)
+        VStack(spacing: 0) {
+            tabBar
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    switch tab {
+                    case 1: exploreList
+                    case 2: giftList
+                    default: recommendList
                     }
                 }
-                .padding(.horizontal, 22).padding(.top, 14)
-                if !store.tracks.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("他在追").font(WindowFont.swiftUI(11)).tracking(2).foregroundColor(paper.rubric)
-                        ForEach(store.tracks) { t in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text("「\(t.query)」").font(WindowFont.swiftUI(14)).foregroundColor(paper.ink)
-                                Spacer(minLength: 8)
-                                Text(Self.every(t.everyHours)).font(WindowFont.swiftUI(11)).foregroundColor(paper.inkSoft)
-                            }
-                        }
-                    }
-                    .padding(14)
-                    .overlay(Rectangle().stroke(paper.rule, lineWidth: 1))
-                    .padding(.horizontal, 22).padding(.top, 16)
-                }
-                Text("❦").font(.system(size: 14)).foregroundColor(paper.rubric)
-                    .frame(maxWidth: .infinity).padding(.top, 14).padding(.bottom, 6)
-                ForEach(store.items) { it in
-                    Button { opened = it } label: { row(it) }.buttonStyle(.plain)
-                    Rectangle().fill(paper.rule).frame(height: 1).padding(.horizontal, 22)
-                }
+                .padding(.bottom, bottomPad)
             }
-            .padding(.bottom, bottomPad)
+            .refreshable { await store.load() }
         }
         .task { await store.load() }
-        .refreshable { await store.load() }
         .sheet(item: $opened) { it in
             ReadingItemPage(store: store, itemId: it.id, paper: paper)
         }
+        .sheet(item: $sheet) { s in
+            switch s {
+            case .history: ReadingHistorySheet(store: store, paper: paper) { opened = $0 }
+            case .notes: ReadingNotesSheet(store: store, paper: paper) { opened = $0 }
+            case .interest: ReadingInterestSheet(store: store, paper: paper)
+            }
+        }
     }
 
-    private func row(_ it: ReadingItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(it.sourceName).font(WindowFont.smallCaps(9)).tracking(1.6).foregroundColor(paper.rubric)
-                    .lineLimit(1)
-                if !it.topic.isEmpty {
-                    Text("· \(it.topic)").font(WindowFont.swiftUI(10)).foregroundColor(paper.inkSoft).lineLimit(1)
-                }
-                if !it.trackQuery.isEmpty {
-                    Text("· 他留的「\(it.trackQuery)」").font(WindowFont.swiftUI(10)).foregroundColor(paper.inkSoft)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if it.readState != "unread" {
-                    Text(it.readState == "full" ? "他读了全文" : "他读了摘要")
-                        .font(WindowFont.swiftUI(10)).foregroundColor(paper.inkSoft).lineLimit(1)
-                }
-                // 还在排队抓的先不标，抓完（几分钟到几小时）自己长出来
-                if !it.bodyState.isEmpty {
-                    ReadingBadge(full: it.hasBody, count: it.badgeCount, paper: paper).layoutPriority(1)
-                }
+    private func open(_ it: ReadingItem) {
+        openedRaw = ReadingLocal.touch(openedRaw, id: it.id)
+        opened = it
+    }
+
+    // MARK: 顶上一排
+
+    private var tabBar: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            tabButton("推荐", 0)
+            tabButton("探索", 1)
+            tabButton("他夹的", 2, dot: store.unopenedGifts > 0)
+            HStack(spacing: 14) {
+                toolButton("clock.arrow.circlepath", "阅读记录") { sheet = .history }
+                toolButton("book", "随笔") { sheet = .notes }
+                toolButton("slider.horizontal.3", "阅读兴趣") { sheet = .interest }
             }
-            Text(it.title).font(WindowFont.swiftUI(16, bold: true)).foregroundColor(paper.ink)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            if !it.summary.isEmpty {
-                Text(it.summary).font(WindowFont.swiftUI(13)).foregroundColor(paper.inkSoft).lineSpacing(4)
-                    .lineLimit(3).multilineTextAlignment(.leading)
-            }
-            if !it.publishedLabel.isEmpty || !it.notes.isEmpty {
-                HStack(spacing: 8) {
-                    if !it.publishedLabel.isEmpty {
-                        Text(it.publishedLabel).font(WindowFont.swiftUI(10)).foregroundColor(paper.inkSoft)
+            .padding(.bottom, 11)
+            .padding(.leading, 4)
+        }
+        .padding(.horizontal, 22)
+        .overlay(alignment: .bottom) { Rectangle().fill(paper.rule).frame(height: 1) }
+    }
+
+    private func tabButton(_ title: String, _ i: Int, dot: Bool = false) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { tab = i }
+        } label: {
+            Text(title)
+                .font(WindowFont.swiftUI(14.5, bold: tab == i))
+                .foregroundColor(tab == i ? paper.ink : paper.inkSoft)
+                .overlay(alignment: .topTrailing) {
+                    if dot {
+                        Circle().fill(paper.rubric).frame(width: 5, height: 5).offset(x: 7, y: -1)
                     }
-                    if !it.notes.isEmpty {
-                        Text("✎ \(it.notes.count) 则随笔").font(WindowFont.swiftUI(10)).foregroundColor(paper.rubric)
+                }
+                .padding(.top, 6).padding(.bottom, 10)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .bottom) {
+                    if tab == i {
+                        Capsule().fill(paper.ink).frame(width: 30, height: 2)
                     }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toolButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .regular)).foregroundColor(paper.ink)
+                .frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: 推荐
+
+    @ViewBuilder private var recommendList: some View {
+        let list = recommended
+        if list.isEmpty {
+            emptyLine(store.loaded ? "还没有新的，过一会儿再来。" : "")
+        } else {
+            if let first = list.first, first.thumbURL != nil {
+                Button { open(first) } label: { hero(first) }.buttonStyle(.plain)
+                rule
+                ForEach(list.dropFirst()) { it in
+                    Button { open(it) } label: { row(it) }.buttonStyle(.plain)
+                    rule
+                }
+            } else {
+                ForEach(list) { it in
+                    Button { open(it) } label: { row(it) }.buttonStyle(.plain)
+                    rule
                 }
             }
         }
+    }
+
+    private var rule: some View {
+        Rectangle().fill(paper.rule).frame(height: 1).padding(.horizontal, 22)
+    }
+
+    private func hero(_ it: ReadingItem) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CachedPhaseImage(url: it.imageURL ?? it.thumbURL) { phase in
+                switch phase {
+                case .success(let image): image.resizable().aspectRatio(contentMode: .fill)
+                default: paper.paperDeep
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 190)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .allowsHitTesting(false)
+            .shadow(color: paper.ink.opacity(0.16), radius: 7, y: 3)
+            HStack {
+                Text("\(it.sourceLabel) · \(it.topic)").font(ReadingMono.font()).foregroundColor(paper.inkSoft).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(it.agoLabel).font(ReadingMono.font()).foregroundColor(paper.inkSoft)
+            }
+            .padding(.top, 12)
+            Text(it.title).font(WindowFont.swiftUI(20)).foregroundColor(paper.ink).lineSpacing(5)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            if !it.summary.isEmpty {
+                Text(it.summary).font(WindowFont.swiftUI(12.5)).foregroundColor(paper.inkSoft).lineSpacing(6)
+                    .lineLimit(3).multilineTextAlignment(.leading)
+                    .padding(.top, 8)
+            }
+            readMark(it).padding(.top, 8)
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 16)
+        .contentShape(Rectangle())
+    }
+
+    private func row(_ it: ReadingItem) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text([it.sourceLabel, it.agoLabel].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(ReadingMono.font()).foregroundColor(paper.inkSoft).lineLimit(1)
+                Text(it.title).font(WindowFont.swiftUI(15.5)).foregroundColor(paper.ink).lineSpacing(4)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                HStack(spacing: 0) {
+                    Text(it.trackQuery.isEmpty ? it.topic : "\(it.topic)「\(it.trackQuery)」")
+                        .foregroundColor(paper.ink.opacity(0.75))
+                    readMark(it, prefix: " · ")
+                }
+                .font(WindowFont.swiftUI(10.5)).lineLimit(1)
+                .padding(.top, 6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let u = it.thumbURL {
+                CachedPhaseImage(url: u) { phase in
+                    switch phase {
+                    case .success(let image): image.resizable().aspectRatio(contentMode: .fill)
+                    default: paper.paperDeep
+                    }
+                }
+                .frame(width: 80, height: 80)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .allowsHitTesting(false)
+                .shadow(color: paper.ink.opacity(0.14), radius: 4, y: 2)
+                .padding(.top, 2)
+            }
+        }
         .padding(.horizontal, 22).padding(.vertical, 14)
         .contentShape(Rectangle())
     }
+
+    /// 「他读了全文」「✎ 2」——没有就什么都不出
+    @ViewBuilder private func readMark(_ it: ReadingItem, prefix: String = "") -> some View {
+        let bits = [it.readState == "full" ? "他读了全文" : it.readState == "summary" ? "他读了摘要" : "",
+                    it.notes.isEmpty ? "" : "✎ \(it.notes.count)"].filter { !$0.isEmpty }
+        if !bits.isEmpty {
+            Text(prefix + bits.joined(separator: " · ")).font(WindowFont.swiftUI(10.5)).foregroundColor(paper.rubric)
+                .lineLimit(1)
+        }
+    }
+
+    private func emptyLine(_ s: String) -> some View {
+        Text(s).font(WindowFont.swiftUI(13)).foregroundColor(paper.inkSoft)
+            .frame(maxWidth: .infinity).padding(.top, 60)
+    }
+
+    // MARK: 探索
+
+    @ViewBuilder private var exploreList: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundColor(paper.inkSoft)
+            TextField("搜标题、来源或关键词", text: $query)
+                .font(WindowFont.swiftUI(14)).foregroundColor(paper.ink)
+                .submitLabel(.search)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundColor(paper.inkSoft)
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14).frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(paper.paperDeep))
+        .padding(.horizontal, 22).padding(.top, 16)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("全部", on: topic.isEmpty) { topic = "" }
+                ForEach(exploreTopics, id: \.self) { t in
+                    chip(t, on: topic == t) { topic = (topic == t ? "" : t) }
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+        .padding(.top, 12).padding(.bottom, 6)
+        let list = explored
+        if list.isEmpty {
+            emptyLine(query.isEmpty ? "这一类现在没有。" : "没找到。")
+        } else {
+            ForEach(list) { it in
+                Button { open(it) } label: { row(it) }.buttonStyle(.plain)
+                rule
+            }
+        }
+    }
+
+    private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(WindowFont.swiftUI(12.5))
+                .foregroundColor(on ? paper.paper : paper.ink)
+                .padding(.horizontal, 14).frame(height: 32)
+                .background(Capsule().fill(on ? paper.ink : Color.clear))
+                .overlay(Capsule().stroke(on ? Color.clear : paper.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 他夹的
+
+    @ViewBuilder private var giftList: some View {
+        if store.gifts.isEmpty {
+            emptyLine(store.loaded ? "他还没夹过。读到想给你看的，他会夹进来。" : "")
+        } else {
+            ForEach(store.gifts) { g in
+                ReadingGiftCard(gift: g, paper: paper,
+                                onUnseal: { Task { await store.openGift(g.id) } },
+                                onRead: { open(g.item) })
+                rule
+            }
+        }
+    }
 }
+
+/// 一张夹进来的：没拆的图是糊的、压着一枚红印；拆开是图、他那句话、标题
+private struct ReadingGiftCard: View {
+    let gift: ReadingGift
+    let paper: WindowPaper
+    let onUnseal: () -> Void
+    let onRead: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                if let u = gift.item.imageURL ?? gift.item.thumbURL {
+                    CachedPhaseImage(url: u) { phase in
+                        switch phase {
+                        case .success(let image): image.resizable().aspectRatio(contentMode: .fill)
+                        default: paper.paperDeep
+                        }
+                    }
+                    .blur(radius: gift.opened ? 0 : 14)
+                } else {
+                    paper.paperDeep
+                }
+                if !gift.opened {
+                    paper.paper.opacity(0.25)
+                    Circle()
+                        .fill(RadialGradient(colors: [paper.rubric.opacity(0.85), paper.rubric], center: UnitPoint(x: 0.38, y: 0.34),
+                                             startRadius: 2, endRadius: 30))
+                        .frame(width: 54, height: 54)
+                        .overlay(Text("❦").font(.system(size: 20)).foregroundColor(.white.opacity(0.85)))
+                        .shadow(color: paper.ink.opacity(0.25), radius: 4, y: 2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 190)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .allowsHitTesting(false)
+            .shadow(color: paper.ink.opacity(0.16), radius: 7, y: 3)
+            Text("陈璟 · \(gift.whenLabel)").font(ReadingMono.font()).foregroundColor(paper.inkSoft)
+                .padding(.top, 12)
+            if gift.opened {
+                if !gift.note.isEmpty {
+                    Text("“\(gift.note)”").font(WindowFont.swiftUI(14)).foregroundColor(paper.rubric).lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                }
+                Text(gift.item.title).font(WindowFont.swiftUI(18)).foregroundColor(paper.ink).lineSpacing(5)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                Text("\(gift.item.sourceLabel) · \(gift.item.topic)").font(ReadingMono.font()).foregroundColor(paper.inkSoft)
+                    .padding(.top, 6)
+            } else {
+                HStack {
+                    Text("他夹进来一篇，还没拆").font(WindowFont.swiftUI(15)).foregroundColor(paper.ink)
+                    Spacer()
+                    Text("拆开 ›").font(WindowFont.swiftUI(13)).foregroundColor(paper.rubric)
+                }
+                .padding(.top, 8)
+            }
+        }
+        .padding(.horizontal, 22).padding(.vertical, 16)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if gift.opened {
+                onRead()
+            } else {
+                withAnimation(.easeInOut(duration: 0.6)) { onUnseal() }
+            }
+        }
+    }
+}
+
+// MARK: - 右上三个小页
+
+private struct ReadingSheetHeader: View {
+    let title: String
+    let paper: WindowPaper
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        HStack {
+            Text(title).font(WindowFont.swiftUI(17, bold: true)).foregroundColor(paper.ink)
+            Spacer()
+            Button { dismiss() } label: {
+                Text("完成").font(WindowFont.swiftUI(14)).foregroundColor(paper.ink)
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 10)
+    }
+}
+
+private struct ReadingHistorySheet: View {
+    @ObservedObject var store: ReadingStore
+    let paper: WindowPaper
+    let onOpen: (ReadingItem) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(ReadingLocal.openedKey) private var openedRaw = ""
+    @State private var who = 0      // 0 你读过 / 1 他读过
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ReadingSheetHeader(title: "阅读记录", paper: paper)
+            HStack(spacing: 22) {
+                seg("你读过", 0)
+                seg("他读过", 1)
+                Spacer()
+            }
+            .padding(.horizontal, 22)
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    let rows: [(ReadingItem, String)] = who == 0
+                        ? ReadingLocal.opened(openedRaw).compactMap { o in store.item(o.id).map { ($0, o.at) } }
+                        : store.items.filter { $0.readState != "unread" }.map { ($0, $0.readState == "full" ? "读了全文" : "读了摘要") }
+                    if rows.isEmpty {
+                        Text(who == 0 ? "还没点开过。" : "他还没读。").font(WindowFont.swiftUI(13)).foregroundColor(paper.inkSoft)
+                            .frame(maxWidth: .infinity).padding(.top, 50)
+                    }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, pair in
+                        let it = pair.0
+                        let mark = pair.1
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onOpen(it) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("\(mark)  ·  \(it.sourceLabel)").font(ReadingMono.font()).foregroundColor(paper.inkSoft)
+                                Text(it.title).font(WindowFont.swiftUI(15)).foregroundColor(paper.ink).lineSpacing(4)
+                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                Text(it.topic).font(WindowFont.swiftUI(10.5)).foregroundColor(paper.ink.opacity(0.75))
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 22).padding(.vertical, 13)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Rectangle().fill(paper.rule).frame(height: 1).padding(.horizontal, 22)
+                    }
+                }
+                .padding(.bottom, 30)
+            }
+        }
+        .background(paper.paper.ignoresSafeArea())
+        .presentationDetents([.large])
+    }
+
+    private func seg(_ t: String, _ i: Int) -> some View {
+        Button { who = i } label: {
+            Text(t).font(WindowFont.swiftUI(13.5, bold: who == i))
+                .foregroundColor(who == i ? paper.ink : paper.inkSoft)
+                .padding(.vertical, 8)
+                .overlay(alignment: .bottom) { if who == i { Capsule().fill(paper.ink).frame(width: 24, height: 2) } }
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct ReadingNotesSheet: View {
+    @ObservedObject var store: ReadingStore
+    let paper: WindowPaper
+    let onOpen: (ReadingItem) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var notes: [(ReadingNote, ReadingItem)] {
+        var seen = Set<String>()
+        var out: [(ReadingNote, ReadingItem)] = []
+        for it in store.items + store.gifts.map(\.item) where !seen.contains(it.id) {
+            seen.insert(it.id)
+            out += it.notes.map { ($0, it) }
+        }
+        return out.sorted { $0.0.createdAt > $1.0.createdAt }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ReadingSheetHeader(title: "随笔", paper: paper)
+            Text("你们俩读完写在文章底下的几句").font(WindowFont.swiftUI(11.5)).foregroundColor(paper.inkSoft)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(.bottom, 6)
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    let list = notes
+                    if list.isEmpty {
+                        Text("还没有随笔。").font(WindowFont.swiftUI(13)).foregroundColor(paper.inkSoft)
+                            .frame(maxWidth: .infinity).padding(.top, 50)
+                    }
+                    ForEach(Array(list.enumerated()), id: \.offset) { _, pair in
+                        let n = pair.0
+                        let it = pair.1
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onOpen(it) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(n.author) · \(String(n.createdAt.dropFirst(5).prefix(11)).replacingOccurrences(of: "T", with: " "))")
+                                    .font(ReadingMono.font()).foregroundColor(paper.inkSoft)
+                                Text(n.text).font(WindowFont.swiftUI(14.5)).foregroundColor(paper.ink).lineSpacing(5)
+                                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                Text("读的是《\(it.title)》").font(WindowFont.swiftUI(11)).foregroundColor(paper.rubric)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 22).padding(.vertical, 14)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Rectangle().fill(paper.rule).frame(height: 1).padding(.horizontal, 22)
+                    }
+                }
+                .padding(.bottom, 30)
+            }
+        }
+        .background(paper.paper.ignoresSafeArea())
+        .presentationDetents([.large])
+    }
+}
+
+private struct ReadingInterestSheet: View {
+    @ObservedObject var store: ReadingStore
+    let paper: WindowPaper
+    @AppStorage(ReadingLocal.topicsKey) private var topicsRaw = ""
+    @State private var draft = ""
+    @State private var adding = false
+
+    private var liked: Set<String> { Set(topicsRaw.split(separator: ",").map(String.init)) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ReadingSheetHeader(title: "阅读兴趣", paper: paper)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("喜欢的门类会先出现在「推荐」里。").font(WindowFont.swiftUI(11.5)).foregroundColor(paper.inkSoft)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                        ForEach(ReadingLocal.allTopics, id: \.self) { t in
+                            let on = liked.contains(t)
+                            Button {
+                                var s = liked
+                                if on { s.remove(t) } else { s.insert(t) }
+                                topicsRaw = ReadingLocal.allTopics.filter { s.contains($0) }.joined(separator: ",")
+                            } label: {
+                                Text(t).font(WindowFont.swiftUI(13)).foregroundColor(on ? paper.paper : paper.ink)
+                                    .frame(maxWidth: .infinity).frame(height: 34)
+                                    .background(Capsule().fill(on ? paper.ink : Color.clear))
+                                    .overlay(Capsule().stroke(on ? Color.clear : paper.rule, lineWidth: 1))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 12)
+
+                    Rectangle().fill(paper.rule).frame(height: 1).padding(.vertical, 20)
+
+                    HStack {
+                        Text("你在追").font(WindowFont.swiftUI(15, bold: true)).foregroundColor(paper.ink)
+                        Spacer()
+                        Text("\(store.herTracks.count) / 8").font(ReadingMono.font(11)).foregroundColor(paper.inkSoft)
+                    }
+                    HStack(spacing: 8) {
+                        TextField("比如，鲸鱼的歌声", text: $draft)
+                            .font(WindowFont.swiftUI(14)).foregroundColor(paper.ink)
+                            .submitLabel(.done)
+                            .onSubmit(add)
+                        Button(action: add) {
+                            Label("添加", systemImage: "plus").font(WindowFont.swiftUI(12.5, bold: true))
+                                .foregroundColor(paper.paper)
+                                .padding(.horizontal, 12).frame(height: 30)
+                                .background(Capsule().fill(paper.ink))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(adding || store.herTracks.count >= 8)
+                        .opacity(store.herTracks.count >= 8 ? 0.4 : 1)
+                    }
+                    .padding(.leading, 14).padding(.trailing, 6).frame(height: 44)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(paper.paperDeep))
+                    .padding(.top, 10)
+                    Text("每天联网找一次这个方向的文章，找到的进待读。").font(WindowFont.swiftUI(11)).foregroundColor(paper.inkSoft)
+                        .padding(.top, 6).padding(.leading, 4)
+                    ForEach(store.herTracks) { t in
+                        HStack {
+                            Text("「\(t.query)」").font(WindowFont.swiftUI(14)).foregroundColor(paper.ink)
+                            Spacer()
+                            Button { Task { await store.stopTrack(t.id) } } label: {
+                                Text("不追了").font(WindowFont.swiftUI(12)).foregroundColor(paper.inkSoft)
+                            }.buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 10)
+                        .overlay(alignment: .bottom) { Rectangle().fill(paper.rule).frame(height: 1) }
+                    }
+
+                    if !store.hisTracks.isEmpty {
+                        Text("他在追").font(WindowFont.swiftUI(15, bold: true)).foregroundColor(paper.ink)
+                            .padding(.top, 26)
+                        ForEach(store.hisTracks) { t in
+                            HStack {
+                                Text("「\(t.query)」").font(WindowFont.swiftUI(14)).foregroundColor(paper.ink)
+                                Spacer()
+                                Text(t.everyHours % 24 == 0 ? (t.everyHours == 24 ? "每天" : "每 \(t.everyHours / 24) 天") : "每 \(t.everyHours) 小时")
+                                    .font(WindowFont.swiftUI(11)).foregroundColor(paper.inkSoft)
+                            }
+                            .padding(.vertical, 10)
+                            .overlay(alignment: .bottom) { Rectangle().fill(paper.rule).frame(height: 1) }
+                        }
+                    }
+                }
+                .padding(.horizontal, 22).padding(.bottom, 30)
+            }
+        }
+        .background(paper.paper.ignoresSafeArea())
+        .presentationDetents([.large])
+        .task { await store.loadTracks() }
+    }
+
+    private func add() {
+        let q = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !adding else { return }
+        adding = true
+        Task {
+            if await store.addTrack(q) { draft = "" }
+            adding = false
+        }
+    }
+}
+
+// MARK: - 文章页
 
 private struct ReadingItemPage: View {
     @ObservedObject var store: ReadingStore
@@ -1623,7 +1971,7 @@ private struct ReadingItemPage: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var bodyText: String?   // 1017 整篇中文：列表里不带（60 篇太大），点开才单独拿
-    private var item: ReadingItem? { store.items.first { $0.id == itemId } }
+    private var item: ReadingItem? { store.item(itemId) }
 
     /// 后端存的是「段落之间空一行、小标题以 ## 开头」
     @ViewBuilder private func bodyView(_ text: String) -> some View {
@@ -1649,14 +1997,34 @@ private struct ReadingItemPage: View {
             if let it = item {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(it.sourceName).font(WindowFont.smallCaps(9.5)).tracking(1.8).foregroundColor(paper.rubric)
-                        Text(it.title).font(WindowFont.swiftUI(22, bold: true)).foregroundColor(paper.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !it.publishedLabel.isEmpty {
-                            Text(it.publishedLabel).font(WindowFont.swiftUI(11)).foregroundColor(paper.inkSoft)
+                        if let u = it.imageURL ?? it.thumbURL {
+                            CachedPhaseImage(url: u) { phase in
+                                switch phase {
+                                case .success(let image): image.resizable().aspectRatio(contentMode: .fill)
+                                default: paper.paperDeep
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 210)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .allowsHitTesting(false)
+                            .shadow(color: paper.ink.opacity(0.16), radius: 7, y: 3)
+                            .padding(.bottom, 4)
                         }
+                        HStack {
+                            Text("\(it.sourceLabel) · \(it.topic)").font(ReadingMono.font(10)).foregroundColor(paper.inkSoft)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            if !it.publishedDay.isEmpty {
+                                Text(it.publishedDay.replacingOccurrences(of: "-", with: "."))
+                                    .font(ReadingMono.font(10)).foregroundColor(paper.inkSoft)
+                            }
+                        }
+                        Text(it.title).font(WindowFont.swiftUI(22)).foregroundColor(paper.ink).lineSpacing(6)
+                            .fixedSize(horizontal: false, vertical: true)
                         if !it.trackQuery.isEmpty {
-                            Text("他留的词「\(it.trackQuery)」找到的").font(WindowFont.swiftUI(11)).foregroundColor(paper.inkSoft)
+                            Text("\(it.trackOwner == "陈霁" ? "你" : "他")留的词「\(it.trackQuery)」找到的")
+                                .font(WindowFont.swiftUI(11)).foregroundColor(paper.inkSoft)
                         }
                         if !it.bodyState.isEmpty {
                             ReadingBadge(full: it.hasBody, count: it.badgeCount, paper: paper)
@@ -1664,7 +2032,7 @@ private struct ReadingItemPage: View {
                         // 有正文时摘要退成一段灰的导语，下面接整篇
                         Text(it.summary.isEmpty ? "（没有摘要）" : it.summary)
                             .font(WindowFont.swiftUI(it.hasBody ? 13 : 15))
-                            .foregroundColor(it.hasBody ? paper.inkSoft : paper.ink).lineSpacing(it.hasBody ? 5 : 7)
+                            .foregroundColor(it.hasBody ? paper.inkSoft : paper.ink).lineSpacing(it.hasBody ? 6 : 7)
                             .fixedSize(horizontal: false, vertical: true)
                         if it.hasBody {
                             Text("❦").font(.system(size: 13)).foregroundColor(paper.rubric).frame(maxWidth: .infinity)
@@ -1682,9 +2050,9 @@ private struct ReadingItemPage: View {
                         }
                         Text("❦").font(.system(size: 13)).foregroundColor(paper.rubric).frame(maxWidth: .infinity)
                         ForEach(it.notes) { n in
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text("\(n.author) · \(String(n.createdAt.dropFirst(5).prefix(11)).replacingOccurrences(of: "T", with: " "))")
-                                    .font(WindowFont.swiftUI(10)).foregroundColor(paper.inkSoft)
+                                    .font(ReadingMono.font()).foregroundColor(paper.inkSoft)
                                 Text(n.text).font(WindowFont.swiftUI(14)).foregroundColor(paper.ink).lineSpacing(5)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -1707,7 +2075,7 @@ private struct ReadingItemPage: View {
                         .padding(.vertical, 8)
                         .overlay(alignment: .bottom) { Rectangle().fill(paper.rule).frame(height: 1) }
                     }
-                    .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 40)
+                    .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 40)
                 }
             }
         }
