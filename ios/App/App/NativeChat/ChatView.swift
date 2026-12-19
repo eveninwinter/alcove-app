@@ -10356,6 +10356,8 @@ enum ChatPhotoLayout {
     static func plan(_ a: [CGFloat], width W: CGFloat) -> [Int] {
         let n = a.count
         guard n > 0 else { return [] }
+        // 六张固定三张一行（按形状算会排成三行两张）
+        if n == 6 { return [3, 3] }
         let target = W / 2.3
         var best: [(cost: CGFloat, rows: [Int])?] = Array(repeating: nil, count: n + 1)
         best[0] = (0, [])
