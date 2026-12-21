@@ -851,6 +851,11 @@ final class AppDiag: NSObject, MXMetricManagerSubscriber {
         if tag == "probe30" { DispatchQueue.main.async { self.probeLink?.invalidate(); self.probeLink = nil } }
     }
 
+    /// 1221 #7715 一键到底点了不动：点一下就报一声当时的状态，下次不灵能看出点没点到、卡在哪
+    static func event(_ kind: String, _ info: [String: Any]) {
+        shared.q.async { var d = info; d["kind"] = kind; shared.send(d) }
+    }
+
     static func mark(_ s: String) {
         shared.q.async {
             shared.stage = s; shared.stageAt = Date()

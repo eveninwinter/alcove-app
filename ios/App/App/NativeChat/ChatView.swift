@@ -1529,7 +1529,9 @@ struct ChatView: View {
 
     /// 0917 她要的那颗小椭圆玻璃「一键到底」本体；信息主题挂列表 overlay，其他主题挂 ZStack 浮层
     private func tailPill(_ proxy: ScrollViewProxy) -> some View {
-        Button { jumpToTail(proxy) } label: {
+        // 1221 #7715 她：天使主题一路翻上去，点了完全不动。药丸挂在列表上，列表外面那个「点空白收键盘」的
+        // onTapGesture 会跟它抢这一下，新系统里外层先拿走就什么都不发生。改成药丸自己用高优先级的点按，抢在外层前面
+        Group {
             if theme.isSugar {
                 // 1129 #6483 糖玻璃：跟底栏按钮一套的亮面小胶囊（白天粉、黑夜黑）
                 let gloss = SugarPalette.gloss(theme)
@@ -1550,24 +1552,42 @@ struct ChatView: View {
                     .contentShape(Capsule()))
             }
         }
-        .buttonStyle(.plain)
+        .contentShape(Capsule())
+        .highPriorityGesture(TapGesture().onEnded { jumpToTail(proxy) })
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("回到最新")
+        .accessibilityAction { jumpToTail(proxy) }
     }
 
     /// 回到最新一条。翻着历史的时候先把最新那页拉回来再落底。
     private func jumpToTail(_ proxy: ScrollViewProxy) {
+        AppDiag.event("tail_pill", ["history": store.isViewingHistory, "jumping": historyJumpInProgress,
+                                    "count": store.messages.count, "theme": themeName])
         followLiveOutput = true
+        // 她亲手点的这一下说了算：别的还没跑完的滚动作废，历史跳转的标记也放掉
+        tailScrollGeneration &+= 1
+        historyJumpInProgress = false
         if store.isViewingHistory {
             Task {
                 await store.returnToLatest()
-                scrollToTail(proxy, delays: [0.05, 0.2], animated: false)
+                forceTail(proxy)
             }
         } else {
-            withAnimation { proxy.scrollTo("tail", anchor: .bottom) }
-            // 0917 她报的老毛病：翻得很远时点了回不去。列表是懒加载的，远处的高度是估的，
-            // 只喊一次「滚到 tail」会停在半路。开页时是连喊几次才落到底的，这里照办：
-            // 动画那一下之后再无动画补几次，让它收敛到真正的最底。
-            scrollToTail(proxy, delays: [0.35, 0.7], animated: false)
+            forceTail(proxy)
+        }
+    }
+
+    /// 0917 她报的老毛病：翻得很远时点了回不去。列表是懒加载的，远处的高度是估的，带动画喊一次会停在半路、
+    /// 甚至原地不动。1221 改成不带动画连喊几次，每次都按此刻的真实高度重算，收敛到真正的最底
+    private func forceTail(_ proxy: ScrollViewProxy) {
+        let generation = tailScrollGeneration
+        proxy.scrollTo("tail", anchor: .bottom)
+        for delay in [0.05, 0.15, 0.35, 0.7] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard generation == tailScrollGeneration else { return }
+                proxy.scrollTo("tail", anchor: .bottom)
+            }
         }
     }
 
