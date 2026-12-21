@@ -78,8 +78,8 @@ private struct FItem: Identifiable, Hashable {
         if limited + keyword > 0 { return "挑过 \(limited + keyword) 处" }
         return "已启用"
     }
-    /// 「12-20 08:26」→「12.20」
-    var day: String { String(at.prefix(5)).replacingOccurrences(of: "-", with: ".") }
+    /// 「12-20 08:26」→「12.20 08:26」
+    var day: String { at.replacingOccurrences(of: "-", with: ".") }
 }
 
 private struct FGroup: Identifiable, Hashable {
@@ -529,7 +529,7 @@ private struct FHome: View {
                                     Text("一共 \(total) 份").font(FFont.f(15)).foregroundColor(ink.title)
                                     Spacer()
                                     if !latest.isEmpty {
-                                        Text(String(latest.prefix(5)).replacingOccurrences(of: "-", with: ".") + " 改过")
+                                        Text(latest.replacingOccurrences(of: "-", with: ".") + " 改过")
                                             .font(FFont.f(13)).foregroundColor(ink.sub)
                                     }
                                 }
@@ -607,7 +607,7 @@ private struct FGroupPage: View {
                                     push(it.key == "heartbeat" ? .heartbeat : .file(it))
                                 } label: {
                                     FRow(title: it.title,
-                                         sub: "\(it.chars.formatted()) 字节 · \(it.day) 改过",
+                                         sub: "\(it.chars.formatted()) 字 · \(it.day) 改过",
                                          right: it.status, rightStrong: it.fileOff)
                                 }
                                 .buttonStyle(.plain)
