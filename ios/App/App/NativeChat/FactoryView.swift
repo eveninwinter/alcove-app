@@ -823,24 +823,17 @@ private struct FFilePage: View {
             .contentShape(Rectangle())
             .onLongPressGesture { withAnimation(.easeOut(duration: 0.15)) { menu = .section(s.title) } }
 
-            ForEach(locks) { l in
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "lock").font(.system(size: 10, weight: .light)).padding(.top, 3)
-                    Text(l.text).font(FFont.f(11.5)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                }
-                .foregroundColor(ink.sub)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ink.cardSoft))
-                .padding(.top, 10)
-            }
-
-            if paras.count == 1, let p = paras.first {
+            if paras.count == 1, let p = paras.first, locks.isEmpty {
                 // 一节只有一段：不套小框，字直接写在横线上；这段的开关就是上面那个整节开关
                 single(p, section: s)
             } else {
-                ForEach(Array(paras.enumerated()), id: \.element.id) { i, p in
-                    box(p, index: i, section: s)
+                // 锁着的记号行跟段落按原文顺序排，旁白区两行中间夹着的就是旁白那几段
+                ForEach(s.paras) { p in
+                    if p.locked {
+                        lockRow(p)
+                    } else {
+                        box(p, index: paras.firstIndex(of: p) ?? 0, section: s)
+                    }
                 }
             }
             addButton(s)
@@ -852,6 +845,19 @@ private struct FFilePage: View {
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .shadow(color: ink.shadow, radius: 11, y: 6)
         .padding(.horizontal, 16).padding(.top, 12)
+    }
+
+    private func lockRow(_ l: FPara) -> some View {
+        let ink = FInk()
+        return HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "lock").font(.system(size: 10, weight: .light)).padding(.top, 3)
+            Text(l.text).font(FFont.f(11.5)).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundColor(ink.sub)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ink.cardSoft))
+        .padding(.top, 10)
     }
 
     private func dimmed(_ p: FPara, _ s: FSection) -> Bool { st.rule.off || s.rule.off || p.rule.off }
