@@ -424,6 +424,7 @@ private struct MoveCheckSheet: View {
 final class ExitStore: ObservableObject {
     @Published var mode = ""
     @Published var line = ""                       // 1115 #5351 现在用的家宽线
+    @Published var ip = ""                         // 这条线出去的 IP，后台给
     @Published var lines: [(name: String, test: String)] = []
     @Published var probe: [String] = []
     @Published var log: [String] = []
@@ -436,6 +437,7 @@ final class ExitStore: ObservableObject {
     private func take(_ j: [String: Any]) {
         if let m = j["mode"] as? String { mode = m }
         if let l = j["line"] as? String { line = l }
+        if let v = j["ip"] as? String { ip = v }
         if let ls = j["lines"] as? [[String: Any]] {
             lines = ls.map { (name: $0["name"] as? String ?? "", test: $0["test"] as? String ?? "") }
         }
@@ -499,7 +501,7 @@ struct ExitRoomView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 28).padding(.top, 2)
                     VStack(spacing: 9) {
-                        wayCard("住宅 IP", sub: "162.207.170.103 · " + (store.line.isEmpty ? "PlinX 家宽" : store.line.replacingOccurrences(of: "家宽13-", with: "")), now: store.mode == "住宅", cmd: "住宅", ink, m)
+                        wayCard("住宅 IP", sub: (store.ip.isEmpty ? "" : store.ip + " · ") + (store.line.isEmpty ? "PlinX 家宽" : store.line.replacingOccurrences(of: "家宽13-", with: "")), now: store.mode == "住宅", cmd: "住宅", ink, m)
                         wayCard("直连 VPS", sub: "新家 Contabo 机房自己的 IP", now: store.mode == "直连", cmd: "直连", ink, m)
                         if !store.mode.isEmpty && store.mode != "住宅" && store.mode != "直连" {
                             Text("现在是" + store.mode + "，点一边切干净").font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub)
