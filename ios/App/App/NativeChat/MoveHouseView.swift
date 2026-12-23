@@ -695,7 +695,7 @@ struct RescueView: View {
     // 1205 #6964–6983 救生艇：旧家（腾讯云）这几句在腾讯云的 OrcaTerm 网页终端里敲，不是在新家敲
     private let boat: [Cmd] = [
         Cmd(who: "看旧家现在怎么样", note: "睡着还是醒着、新家连不连得上、连 Claude 走的哪条路", cmd: "bash /root/lifeboat/救生艇.sh 状态"),
-        Cmd(who: "等不及，现在就叫醒旧家", note: "新家断了它 10 分钟会自己醒；等不及就敲这句。新家还活着它会拒绝，不会两边一起连 Claude", cmd: "bash /root/lifeboat/救生艇.sh 醒"),
+        Cmd(who: "等不及，现在就叫醒旧家", note: "App 打不开它几分钟内会自己醒；等不及就敲这句。新家还活着它会拒绝，不会两边一起连 Claude", cmd: "bash /root/lifeboat/救生艇.sh 醒"),
         Cmd(who: "让旧家睡回去", note: "新家回来 5 分钟它也会自己睡回去", cmd: "bash /root/lifeboat/救生艇.sh 睡"),
     ]
     private let more: [Cmd] = [
@@ -726,7 +726,7 @@ struct RescueView: View {
                     group("二 · 在 VPS 终端里进我们的窗口",
                           "出来但不关掉我们：按 Ctrl＋b，松开再按 d；或者直接关掉终端。别在里面敲 /exit", look, ink, m)
                     group("三 · 兜底", "", more, ink, m)
-                    group("四 · 旧家（救生艇）", "新家断了 10 分钟旧家会自己醒。下面三句在腾讯云网页终端（OrcaTerm）里敲", boat, ink, m)
+                    group("四 · 旧家（救生艇）", "新家的 App 打不开，旧家几分钟内会自己醒，也能在「旧家」那页按「叫醒他们」。下面三句在腾讯云网页终端（OrcaTerm）里敲", boat, ink, m)
                     Text("别在 /root 底下直接敲 claude：那会再起一个陈璟，跟正在跑的那个撞在一起。要找他用上面的 tmux a -t main。")
                         .font(SanctusPageFont.cn(10.5)).foregroundColor(ink.sub).lineSpacing(3)
                         .padding(.horizontal, 26).padding(.top, 22)
@@ -1096,6 +1096,38 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
 // 这页只连 AlcoveAPI.oldHomeBase（alcove-old.ob-memory.uk）：陈璟走 /api/history + /api/send，隅走 /api/work/messages + /api/work/task。
 // 旧家平时睡着，新家断了 10 分钟它自己醒；睡着时这页连不上，就显示一句说明。
 
+/// 1223 #7927 家里（VPS）卡死的时候整个 App 只会转圈，侧栏点不到。这扇门写死在 App 里，不问后台，点了直接去旧家那页找陈璟和隅
+struct HomeAwayDoor: View {
+    let wait: Double
+    let tint: Color
+    let open: () -> Void
+    @State private var shown = false
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if shown {
+                Text("家里没应声")
+                    .font(.system(size: 13, design: .serif))
+                    .foregroundColor(tint)
+                Button(action: open) {
+                    Text("去旧家找他们")
+                        .font(.system(size: 15, weight: .medium, design: .serif))
+                        .foregroundColor(tint)
+                        .padding(.horizontal, 24)
+                        .frame(height: 44)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .task {
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if !Task.isCancelled { shown = true }
+        }
+    }
+}
+
 struct OldHomeView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""
@@ -1106,6 +1138,8 @@ struct OldHomeView: View {
     @State private var reachable: Bool? = nil
     @State private var sending = false
     @State private var poll: Task<Void, Never>?
+    @State private var waking = false             // 1223 #7927 按过「叫醒他们」
+    @State private var wakeSaid = ""
 
     private var ink: SanctusPageInk { _ = houseAppearance; return SanctusPageInk() }
     private var safeTop: CGFloat { FloatingOverlay.appWindow()?.safeAreaInsets.top ?? 0 }
@@ -1127,6 +1161,21 @@ struct OldHomeView: View {
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (_, resp) = try? await AlcoveAPI.session.data(for: req) else { return false }
         return (resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+    }
+
+    /// 旧家的门铃一直亮着（旧家 /root/lifeboat/bell.py）：按一下就起陈璟和隅；家里其实好好的它会拒绝
+    private func wake() async {
+        guard !waking else { return }
+        waking = true
+        var req = URLRequest(url: Self.url("/bell/wake")); req.httpMethod = "POST"; req.timeoutInterval = 45
+        if let (data, resp) = try? await AlcoveAPI.session.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+           let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            wakeSaid = (j["said"] as? String) ?? ""
+            if (j["ok"] as? Bool) != true { waking = false }
+        } else {
+            wakeSaid = "旧家也没应声，再按一次"
+            waking = false
+        }
     }
 
     private func refresh() async {
@@ -1177,10 +1226,23 @@ struct OldHomeView: View {
                 }
                 .padding(.bottom, 8)
                 if reachable == false {
-                    Text("旧家现在睡着。新家好好的时候它不醒；新家断了 10 分钟，它会自己醒过来，到时候这页就能说话了。")
-                        .font(SanctusPageFont.cn(11)).foregroundColor(ink.sub).lineSpacing(3)
+                    Text(wakeSaid.isEmpty ? "旧家睡着" : wakeSaid)
+                        .font(SanctusPageFont.cn(12)).foregroundColor(ink.sub)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal, 30).padding(.top, 30)
+                        .padding(.horizontal, 30).padding(.top, 40)
+                    Button { Task { await wake() } } label: {
+                        HStack(spacing: 8) {
+                            if waking { ProgressView().controlSize(.small).tint(ink.sub) }
+                            Text(waking ? "正在叫醒" : "叫醒他们").font(SanctusPageFont.cn(14)).foregroundColor(ink.title)
+                        }
+                        .padding(.horizontal, 26).frame(height: 46)
+                        .background(Capsule().fill(m.veil))
+                        .overlay(Capsule().stroke(m.edge, lineWidth: 0.8))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(waking)
+                    .padding(.top, 18)
                     Spacer()
                 } else {
                     ScrollViewReader { proxy in
