@@ -42,6 +42,7 @@ enum HouseDestination: String, Identifiable, CaseIterable {
     case health         // 1019 健康：她的苹果健康（HealthView.swift）
     case chronicle      // 1024 家账：每个月的月篇、每周的周篇，她能看能改（ChronicleView.swift）
     case farm           // 1025 晴岛：我们俩的小岛（网页 /farm/，横屏）
+    case xmasHouse      // 1223 #7911 圣诞屋：渲好的小屋子（网页 /xmas/，竖屏）
     case trip           // 1103 旅行：一次旅行一整套（原生 TripRoom.swift，数据走 /api/trip/*）
     case desk           // 1106 房间：陈璟桌上在做的事（DeskRoomView，数据走 /api/nianlun/room）
     case bench          // 1112 工作台：她上班的文件，分区放着一直在（BenchRoom.swift，数据走 /api/bench/*）
@@ -101,6 +102,7 @@ enum HouseDestination: String, Identifiable, CaseIterable {
         case .health: return "健康"
         case .chronicle: return "家账"
         case .farm: return "晴岛"
+        case .xmasHouse: return "圣诞屋"
         case .trip: return "旅行"
         case .desk: return "房间"
         case .bench: return "工作台"
@@ -118,7 +120,7 @@ enum HouseDestination: String, Identifiable, CaseIterable {
              .calendar, .dreams,
              .music,   // 1016 听歌页 Sanctus 版自己铺冷白纸、自己做顶栏
              .health,  // 1019 健康页自己铺底、自己做页头
-             .chronicle, .farm, .trip, .desk, .recap, .bench, .camera,   // 1103 旅行自己铺底自己做页头；1025 晴岛整页横屏网页；1024 家账页同健康页一套，自己铺底、自己做页头
+             .chronicle, .farm, .xmasHouse, .trip, .desk, .recap, .bench, .camera,   // 1103 旅行自己铺底自己做页头；1025 晴岛整页横屏网页；1024 家账页同健康页一套，自己铺底、自己做页头
              .fiction, .pulse, .nowhere: return true   // 0927 日记花树版、Dreams 紫夜版、书房/Pulse/乌有乡蓝粉白纸页，自己铺满自己做头
         default: return false
         }
@@ -174,6 +176,7 @@ enum HouseDestination: String, Identifiable, CaseIterable {
         case .health: return "heart"
         case .chronicle: return "book.closed"
         case .farm: return "leaf"
+        case .xmasHouse: return "snowflake"
         case .trip: return "airplane"
         case .desk: return "lamp.desk"
         case .bench: return "tray.full"
@@ -298,6 +301,8 @@ struct NativeHouseSheet: View {
                     ChronicleRoomView()
                 case .farm:
                     FarmGameView()
+                case .xmasHouse:
+                    XmasHouseView()
                 case .trip:
                     TripRoomView()
                 case .desk:
@@ -593,6 +598,7 @@ struct NativeHouseDrawer: View {
                         drawerRow(.settings, detail: "主题、权限与小屋设置")
                         drawerRow(.factory, detail: "心跳文案、说话方式、情书、memory")
                         drawerRow(.farm, detail: "我们俩的小岛，雨停了就出门玩")   // 1025 她要放出厂设置下面
+                        drawerRow(.xmasHouse, detail: "外面下着雪，炉火还没灭")   // 1223 #7911 她要放晴岛下面
                         kitchenDrawerRow   // 1118 #5670 晴岛厨房：锅空着也能进
                     }
 
@@ -17814,6 +17820,61 @@ struct FarmWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "farm")
+    }
+}
+
+
+// MARK: - 1223 #7911 圣诞屋（网页 /xmas/，跟 toys/xmas-night 是同一份）
+// 竖屏整页黑底。返回那一行跟旅行首页对齐（行中心在 TripSafe.top + 22），网页从那一行下面开始，底下一直铺到屏幕边。
+struct XmasHouseView: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black
+            XmasWebView()
+                .padding(.top, TripSafe.top + 44)
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(Color.white.opacity(0.55))
+                    .frame(width: 52, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回")
+            .padding(.top, TripSafe.top)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct XmasWebView: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        // 图多，内存紧的时候系统会把网页那半边收走，留一屏黑：收走了就自己重开（取过的图都存着，很快）
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    }
+    func makeUIView(context: Context) -> WKWebView {
+        FarmWebView.Coordinator.activateAudio()   // 八音盒：静音键管不着，跟晴岛一样
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        cfg.allowsInlineMediaPlayback = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let web = WKWebView(frame: .zero, configuration: cfg)
+        web.navigationDelegate = context.coordinator
+        web.isOpaque = false
+        web.backgroundColor = .black
+        web.scrollView.isScrollEnabled = false
+        web.scrollView.bounces = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.load(URLRequest(url: AlcoveAPI.base.appendingPathComponent("xmas/")))
+        return web
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.navigationDelegate = nil
+        uiView.stopLoading()
+        uiView.loadHTMLString("", baseURL: nil)   // 走了就让八音盒停
     }
 }
 
