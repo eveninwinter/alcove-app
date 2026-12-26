@@ -1506,6 +1506,16 @@ final class ChatStore: ObservableObject {
         return shell.text.isEmpty && !carriesVisual(shell)
     }
 
+    /// 1226 他每轮末尾另存一条没字的空行，只装思绪和过程，屏上没有气泡、多选也勾不到。
+    /// 数「整轮收干净没有」时不算它，不然一轮永远差这一条，时间和 trace 那行就留在原地。
+    private func isProcessOnlyRow(_ m: ChatMessage) -> Bool {
+        !m.isLive && m.role == "assistant"
+            && (m.msgType ?? "text") == "text" && m.stickerId == nil
+            && m.callSummary == nil && m.islandSummary == nil
+            && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (m.attachmentUrl ?? "").isEmpty && m.inlineImages.isEmpty
+    }
+
     private func applyTemporaryHides(_ recs: [ChatMessage]) -> [ChatMessage] {
         // 0906 她要的：一整轮被收干净了，连那个光秃秃的时间戳带日期线一起消失。
         // 先数一遍每轮还剩几条：整轮都空了的，思绪壳也不留（轮本身没了，留壳只会
@@ -1514,6 +1524,8 @@ final class ChatStore: ObservableObject {
         var turnWiped: [String: Int] = [:]
         for m in recs {
             guard let turn = m.turnID, !turn.isEmpty else { continue }
+            // 被她收掉的那几条（isHidden）照旧要数，只跳过本来就没东西可勾的
+            if !isHidden(m), isProcessOnlyRow(m) { continue }
             turnTotal[turn, default: 0] += 1
             if isWipedClean(m) { turnWiped[turn, default: 0] += 1 }
         }
@@ -1524,10 +1536,11 @@ final class ChatStore: ObservableObject {
         }
 
         return recs.compactMap { m in
+            // 整轮都收干净了：正文壳和那条空行一起走
+            if let turn = m.turnID, !turn.isEmpty, wipedTurns.contains(turn) { return nil }
             guard isHidden(m) else { return m }
             let shell = stripHiddenParts(m)
             guard shell.text.isEmpty, !carriesVisual(shell) else { return shell }
-            if let turn = m.turnID, !turn.isEmpty, wipedTurns.contains(turn) { return nil }
             return carriesProcess(shell) ? shell : nil
         }
     }
