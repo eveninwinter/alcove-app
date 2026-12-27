@@ -307,7 +307,11 @@ struct ChatView: View {
                 .modifier(HouseColorScheme())
         }
         .fullScreenCover(isPresented: $showWakeLog) {
-            WakeHoursView()
+            // 1227 #8251「跟他说说」：那张卡当引用挂上打字框，页关了再起键盘
+            WakeHoursView(onTalk: { q in
+                selectedQuote = q
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { inputFocused = true }
+            })
                 .modifier(HouseColorScheme())
         }
         .fullScreenCover(isPresented: $showScenes) {

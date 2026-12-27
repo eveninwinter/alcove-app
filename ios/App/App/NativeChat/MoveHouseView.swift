@@ -811,8 +811,55 @@ struct WakeItem: Identifiable {
     var images: [String] = []     // 他这次醒着发给她的图（/attachments/…）
 }
 
+// 1227 #8250–8251 她点头的效果图（/root/workroom/wake-mock-1227/）：在这页上加四样——
+// 「现在」（八样心情分数、最近在想、下次几点醒）、每张卡底下「跟他说说」（带引用回聊天页）、「带回来的」一面墙、「想做的」。
+// 数据：/api/wake-log?view=now / found / todo（wake_log.py）。读不到的数后台给 null，这里画一道横。
+enum WakeTab: String, CaseIterable, Identifiable {
+    case all = "全部", roam = "漫游", found = "带回来的", todo = "想做的"
+    var id: String { rawValue }
+}
+
+struct WakeMood: Identifiable {
+    let id: String
+    let label: String
+    let value: Int?        // nil＝没读到
+    let base: Int?         // 平时的位置，线上那根小竖杠
+}
+
+struct WakeNow {
+    var bpm: Int?
+    var mood: [WakeMood] = []
+    var top = ""
+    var think = ""
+    var next = ""
+}
+
+struct WakeFound: Identifiable {
+    let item: WakeItem
+    let day: String        // 12.26
+    let ratio: CGFloat     // 第一张图的高比宽
+    var id: String { item.id }
+}
+
+struct WakeTodo: Identifiable {
+    let id: String
+    let text: String
+    let steps: Int
+    let plan: Int
+    let last: String
+    let at: String
+    let idle: Int
+}
+
 @MainActor
 final class WakeLogStore: ObservableObject {
+    @Published var now: WakeNow?
+    @Published var found: [WakeFound] = []
+    @Published var foundMore = ""         // 还有更早的就是那天的日子，空＝到头了
+    @Published var foundLoaded = false
+    @Published var todos: [WakeTodo] = []
+    @Published var todoLoaded = false
+    private var foundBusy = false
     @Published var date = ""
     @Published var items: [WakeItem] = []
     @Published var stats: [String: Int] = [:]
@@ -841,14 +888,66 @@ final class WakeLogStore: ObservableObject {
         }
         loaded = true
     }
+
+    private static func int(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue }
+
+    /// 看的是不是今天（北京）。「现在」只在今天那页出现
+    var isToday: Bool {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        return date == f.string(from: Date())
+    }
+
+    func loadNow() async {
+        guard let o = try? await NativeHouseAPI.object("/api/wake-log?view=now") else { return }
+        var n = WakeNow()
+        n.bpm = Self.int(o["bpm"]); n.top = o.string("top"); n.think = o.string("think"); n.next = o.string("next")
+        n.mood = ((o["mood"] as? [[String: Any]]) ?? []).map {
+            WakeMood(id: $0.string("key"), label: $0.string("label"), value: Self.int($0["value"]), base: Self.int($0["base"]))
+        }
+        now = n
+    }
+
+    func loadFound(reset: Bool = false) async {
+        if foundBusy || (!reset && foundLoaded && foundMore.isEmpty) { return }
+        foundBusy = true
+        defer { foundBusy = false; foundLoaded = true }
+        let q = (reset || foundMore.isEmpty) ? "" : "&before=" + foundMore
+        guard let o = try? await NativeHouseAPI.object("/api/wake-log?view=found" + q) else { return }
+        let page: [WakeFound] = ((o["items"] as? [[String: Any]]) ?? []).map { x in
+            let parts = x.string("date").split(separator: "-")
+            let day = parts.count == 3 ? "\(Int(parts[1]) ?? 0).\(parts[2])" : ""
+            let it = WakeItem(id: x.string("id"), kind: "漫游", time: x.string("time"), minutes: Self.int(x["minutes"]) ?? 0,
+                              title: x.string("title"), mind: x.string("mind"), toHer: x.string("to_her"), steps: [],
+                              tags: (x["tags"] as? [String]) ?? [], links: (x["links"] as? [String]) ?? [], images: (x["images"] as? [String]) ?? [])
+            return WakeFound(item: it, day: day, ratio: CGFloat((x["ratio"] as? NSNumber)?.doubleValue ?? 0.75))
+        }
+        if reset { found = page } else {
+            let have = Set(found.map(\.id))
+            found += page.filter { !have.contains($0.id) }
+        }
+        foundMore = o.string("more")
+    }
+
+    func loadTodo() async {
+        defer { todoLoaded = true }
+        guard let o = try? await NativeHouseAPI.object("/api/wake-log?view=todo") else { return }
+        todos = ((o["items"] as? [[String: Any]]) ?? []).map {
+            WakeTodo(id: $0.string("id"), text: $0.string("text"), steps: Self.int($0["steps"]) ?? 0, plan: Self.int($0["plan"]) ?? 0,
+                     last: $0.string("last"), at: $0.string("at"), idle: Self.int($0["idle"]) ?? 0)
+        }
+    }
 }
 
 struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseViews.swift 里自醒引擎面板早占了这个名，撞名构建失败（5acf924–a357a83）
     @Environment(\.dismiss) private var dismiss
     @StateObject private var store = WakeLogStore()
     @AppStorage(AlcoveAppearance.key) private var houseAppearance = ""
-    @State private var onlyRoam = false
+    /// 「跟他说说」：把那张卡当引用带回聊天页
+    var onTalk: (String) -> Void = { _ in }
+    @State private var tab: WakeTab = .all
     @State private var viewing: URL?
+    @State private var opened: WakeFound?      // 墙上点开的那一件
+    @State private var openedImage: URL?
     @State private var openRoam: Set<String> = []   // 1120 #5847 她：漫游里他发的正文默认收起，点小三角展开
 
     private var ink: SanctusPageInk { _ = houseAppearance; return SanctusPageInk() }
@@ -858,7 +957,8 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
     private var cardFill: Color { ink.dark ? Color.white.opacity(0.07) : Color.white.opacity(0.62) }
     private var cardEdge: Color { ink.dark ? Color.white.opacity(0.10) : Color.white.opacity(0.98) }
 
-    private var shown: [WakeItem] { onlyRoam ? store.items.filter { $0.kind == "漫游" } : store.items }
+    private var shown: [WakeItem] { tab == .roam ? store.items.filter { $0.kind == "漫游" } : store.items }
+    private var hot: Color { ink.dark ? Color(red: 0xC4 / 255, green: 0x50 / 255, blue: 0x5F / 255) : Color(red: 0x9B / 255, green: 0x1C / 255, blue: 0x2E / 255) }
 
     var body: some View {
         let ink = self.ink
@@ -896,11 +996,11 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
                     filter(ink).padding(.top, 26)
                     ScrollView(showsIndicators: false) {
                         // 1116 #5467 de30f71 改完她还是划不到底：底下再多留一截，最后一张卡一定能完整推上来
-                        timeline(ink).padding(.top, 22).padding(.bottom, max(safeBottom, 10) + 110)
+                        panel(ink).padding(.bottom, max(safeBottom, 10) + 110)
                     }
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.06),
                                                  .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .refreshable { await store.load(store.date) }
+                    .refreshable { await refresh() }
                 }
                 .padding(.top, H * 0.44 - lift - 16)   // 1116 #5482 她：「全部｜漫游」连同下面往上一点点（预览 c97ab9e8）
                 // 时间线这一块的高度写死成「屏幕底 − 起点」，不靠 ZStack 去推，底边就是屏幕底边
@@ -916,7 +1016,289 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
         .fullScreenCover(item: Binding(get: { viewing.map { WakePhoto(url: $0) } }, set: { viewing = $0?.url })) { p in
             ImageViewer(url: p.url) { viewing = nil }
         }
-        .task { WindowFont.requestSongti(); await store.load() }
+        .sheet(item: $opened) { f in foundDetail(f) }
+        .task { WindowFont.requestSongti(); await store.load(); await store.loadNow() }
+    }
+
+    private func refresh() async {
+        switch tab {
+        case .found: await store.loadFound(reset: true)
+        case .todo: await store.loadTodo()
+        default:
+            await store.load(store.date)
+            await store.loadNow()
+        }
+    }
+
+    private func talk(_ quote: String) {
+        guard opened != nil else { onTalk(quote); dismiss(); return }
+        // 墙上点开的那页还盖着：先收它再关这页，一起关会只关掉上面那层
+        opened = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { onTalk(quote); dismiss() }
+    }
+
+    @ViewBuilder private func panel(_ ink: SanctusPageInk) -> some View {
+        switch tab {
+        case .found: wall(ink).padding(.top, 20)
+        case .todo: todoList(ink).padding(.top, 10)
+        default:
+            VStack(spacing: 0) {
+                if tab == .all, store.isToday, let n = store.now { nowBlock(n, ink).padding(.top, 18) }
+                timeline(ink).padding(.top, 22)
+            }
+        }
+    }
+
+    // MARK: 现在
+
+    private func nowBlock(_ n: WakeNow, _ ink: SanctusPageInk) -> some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .leading), count: 4)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                (Text("NOW · ").font(SanctusPageFont.corm(8)) + Text("现在").font(.system(size: 8, design: .serif)))
+                    .tracking(2.7).foregroundColor(ink.link)
+                Spacer(minLength: 0)
+                if let b = n.bpm { Text("\(b) bpm").font(SanctusPageFont.ital(12)).foregroundColor(accent) }
+            }
+            LazyVGrid(columns: cols, alignment: .leading, spacing: 14) {
+                ForEach(n.mood) { m in moodCell(m, on: m.id == n.top, ink) }
+            }
+            .padding(.top, 11)
+            if !n.think.isEmpty || !n.next.isEmpty {
+                Rectangle().fill(accent.opacity(0.35)).frame(height: 0.6).padding(.top, 15).padding(.bottom, 11)
+                VStack(alignment: .leading, spacing: 7) {
+                    if !n.think.isEmpty { nowLine("最近在想", Text(n.think).font(.system(size: 11.5, design: .serif)), ink) }
+                    if !n.next.isEmpty { nowLine("下次醒来", Text(n.next).font(SanctusPageFont.ital(14)), ink) }
+                }
+            }
+        }
+        .padding(.horizontal, 26)
+    }
+
+    private func nowLine(_ label: String, _ text: Text, _ ink: SanctusPageInk) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(label).font(.system(size: 9.5, design: .serif)).tracking(1).foregroundColor(accent).frame(width: 58, alignment: .leading)
+            text.foregroundColor(ink.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func moodCell(_ m: WakeMood, on: Bool, _ ink: SanctusPageInk) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(m.value.map { "\($0)" } ?? "—").font(SanctusPageFont.ital(25))
+                .foregroundColor(on ? ink.title : ink.body.opacity(0.78)).lineLimit(1)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(accent.opacity(0.28)).frame(height: 1)
+                    if let v = m.value {
+                        Capsule().fill(on ? hot : accent.opacity(0.7)).frame(width: g.size.width * CGFloat(v) / 100, height: 2)
+                    }
+                    if let b = m.base {
+                        Rectangle().fill(ink.script).frame(width: 1, height: 7).offset(x: g.size.width * CGFloat(b) / 100)
+                    }
+                }
+                .frame(height: 7)
+            }
+            .frame(height: 7).padding(.top, 3).padding(.bottom, 4)
+            Text(m.label).font(.system(size: 9.5, design: .serif)).tracking(0.8)
+                .foregroundColor(on ? ink.title : ink.link).lineLimit(1).minimumScaleFactor(0.85)
+        }
+    }
+
+    // MARK: 跟他说说
+
+    private func sayButton(_ quote: String, _ ink: SanctusPageInk) -> some View {
+        Button { talk(quote) } label: {
+            Text("跟他说说").font(.system(size: 10.5, design: .serif)).tracking(1.2).foregroundColor(ink.dark ? ink.link : ink.script)
+                .padding(.bottom, 2)
+                .overlay(alignment: .bottom) { Rectangle().fill(ink.link.opacity(0.5)).frame(height: 0.6) }
+                .padding(.vertical, 8).padding(.leading, 14)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private static func short(_ s: String, _ n: Int) -> String {
+        let t = s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.count > n ? String(t.prefix(n)) + "…" : t
+    }
+
+    /// 引用里写清是哪天几点、哪一件，他一看就知道她在说什么
+    private func quote(_ w: WakeItem, day: String) -> String {
+        let head = "你醒着的时候 " + day + " " + w.time
+        let body = w.mind.isEmpty ? w.toHer : w.mind
+        let name = w.title.trimmingCharacters(in: CharacterSet(charactersIn: "《》"))
+        return head + (name.isEmpty ? "" : "《" + name + "》") + "\n" + Self.short(body, 90)
+    }
+
+    private var pageDay: String {
+        let p = store.date.split(separator: "-")
+        return p.count == 3 ? "\(Int(p[1]) ?? 0).\(p[2])" : ""
+    }
+
+    // MARK: 带回来的
+
+    /// 两列错落：哪列矮就放哪列
+    private var wallColumns: [[WakeFound]] {
+        var cols: [[WakeFound]] = [[], []]
+        var h: [CGFloat] = [0, 0.16]
+        for f in store.found {
+            let k = h[0] <= h[1] ? 0 : 1
+            cols[k].append(f)
+            h[k] += (f.item.images.isEmpty ? 0.62 : f.ratio) + 0.24
+        }
+        return cols
+    }
+
+    @ViewBuilder private func wall(_ ink: SanctusPageInk) -> some View {
+        if store.found.isEmpty {
+            Text(store.foundLoaded ? "他还没带东西回来" : " ")
+                .font(.system(size: 12, design: .serif)).foregroundColor(ink.sub).frame(maxWidth: .infinity).padding(.top, 30)
+                .task { await store.loadFound() }
+        } else {
+            let cols = wallColumns
+            VStack(spacing: 14) {
+                HStack(alignment: .top, spacing: 12) {
+                    wallColumn(cols[0], ink)
+                    wallColumn(cols[1], ink).padding(.top, 26)
+                }
+                if !store.foundMore.isEmpty {
+                    Button { Task { await store.loadFound() } } label: {
+                        Text("再往前").font(.system(size: 10.5, design: .serif)).tracking(1.6).foregroundColor(ink.link)
+                            .padding(.horizontal, 24).padding(.vertical, 12).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private func wallColumn(_ list: [WakeFound], _ ink: SanctusPageInk) -> some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            ForEach(list) { f in wallTile(f, ink) }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private func wallTile(_ f: WakeFound, _ ink: SanctusPageInk) -> some View {
+        let name = f.item.title.isEmpty ? "醒来一次" : f.item.title
+        return VStack(alignment: .leading, spacing: 7) {
+            if let raw = f.item.images.first {
+                Color.clear
+                    .aspectRatio(1 / max(f.ratio, 0.1), contentMode: .fit)
+                    .overlay {
+                        CachedImage(url: AlcoveAPI.attachmentURL(raw)) { img in img.resizable().scaledToFill() } placeholder: { Rectangle().fill(accent.opacity(0.12)) }
+                            .allowsHitTesting(false)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: Color.black.opacity(ink.dark ? 0 : 0.10), radius: 9, y: 5)
+            } else {
+                // 只带了链接回来的：一张小纸条，写它想了什么
+                Text(Self.short(f.item.mind.isEmpty ? f.item.toHer : f.item.mind, 46))
+                    .font(.system(size: 11, design: .serif)).foregroundColor(ink.body).lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardFill))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(cardEdge, lineWidth: 0.8))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(f.day).font(SanctusPageFont.ital(12)).foregroundColor(accent)
+                Text(name).font(.system(size: 10.5, design: .serif)).foregroundColor(ink.body).lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { opened = f }
+    }
+
+    /// 墙上点开一件：哪天捡的、当时怎么想、说了什么、链接，底下跟他说说
+    private func foundDetail(_ f: WakeFound) -> some View {
+        let ink = self.ink
+        let w = f.item
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text(f.day).font(SanctusPageFont.ital(22)).foregroundColor(ink.title)
+                    Text(w.time).font(SanctusPageFont.ital(14)).foregroundColor(accent)
+                }
+                if !w.title.isEmpty { Text(w.title).font(.system(size: 16, design: .serif)).tracking(0.8).foregroundColor(ink.title) }
+                ForEach(w.images, id: \.self) { raw in
+                    let u = AlcoveAPI.attachmentURL(raw)
+                    CachedImage(url: u) { img in img.resizable().scaledToFit() } placeholder: { Rectangle().fill(accent.opacity(0.12)).frame(height: 180) }
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .onTapGesture { openedImage = u }
+                }
+                if !w.mind.isEmpty {
+                    Text(w.mind).font(.system(size: 13, design: .serif)).foregroundColor(ink.body).lineSpacing(7).fixedSize(horizontal: false, vertical: true)
+                }
+                if !w.toHer.isEmpty {
+                    Text(w.toHer).font(.system(size: 12, design: .serif)).foregroundColor(ink.link).lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 9)
+                        .overlay(alignment: .leading) { Rectangle().fill(accent.opacity(0.5)).frame(width: 1.5) }
+                }
+                ForEach(w.links, id: \.self) { link in
+                    LinkPreviewCard(url: link, theme: .named(ink.dark ? "imessage-dark" : "imessage"), isUser: false)
+                }
+                HStack { Spacer(minLength: 0); sayButton(quote(w, day: f.day), ink) }
+            }
+            .padding(.horizontal, 24).padding(.top, 30).padding(.bottom, 40)
+        }
+        .background(ink.page.ignoresSafeArea())
+        .environment(\.sanctusInk, ink)
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(ink.dark ? .dark : .light)
+        .fullScreenCover(item: Binding(get: { openedImage.map { WakePhoto(url: $0) } }, set: { openedImage = $0?.url })) { p in
+            ImageViewer(url: p.url) { openedImage = nil }
+        }
+    }
+
+    // MARK: 想做的
+
+    @ViewBuilder private func todoList(_ ink: SanctusPageInk) -> some View {
+        if store.todos.isEmpty {
+            Text(store.todoLoaded ? "桌上空着" : " ")
+                .font(.system(size: 12, design: .serif)).foregroundColor(ink.sub).frame(maxWidth: .infinity).padding(.top, 36)
+                .task { await store.loadTodo() }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(store.todos) { t in todoRow(t, ink) }
+            }
+            .padding(.horizontal, 28)
+        }
+    }
+
+    private func todoRow(_ t: WakeTodo, _ ink: SanctusPageInk) -> some View {
+        // 实心＝走过的，空心＝还剩的；老的几件步子太多，只画最后那一截
+        let total = max(t.plan, t.steps)
+        let cut = max(0, total - 12)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(t.text).font(.system(size: 14, design: .serif)).tracking(0.5).foregroundColor(ink.title).lineSpacing(5)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 7) {
+                ForEach(cut..<max(total, cut), id: \.self) { i in
+                    if i < t.steps { Circle().fill(accent).frame(width: 4, height: 4) }
+                    else { Circle().stroke(accent, lineWidth: 0.8).frame(width: 4, height: 4) }
+                }
+            }
+            .frame(height: 6).padding(.top, 9)
+            if !t.last.isEmpty {
+                Text(Self.short(t.last, 60)).font(.system(size: 11, design: .serif)).foregroundColor(ink.link).lineSpacing(5)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(t.at).font(SanctusPageFont.ital(12)).foregroundColor(accent)
+                Text(todoState(t)).font(.system(size: 10, design: .serif)).tracking(0.6).foregroundColor(ink.sub)
+                Spacer(minLength: 0)
+                sayButton("你想做的「" + Self.short(t.text, 60) + "」\n" + todoState(t), ink)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.top, 13).padding(.bottom, 4)
+        .overlay(alignment: .bottom) { Rectangle().fill(accent.opacity(0.32)).frame(height: 0.6) }
+    }
+
+    private func todoState(_ t: WakeTodo) -> String {
+        let step = t.steps == 0 ? "还没动，共 \(t.plan) 步" : "第 \(t.steps) 步，共 \(max(t.plan, t.steps)) 步"
+        return step + (t.idle > 2 ? " · 搁了 \(t.idle) 天" : "")
     }
 
     private func dateBlock(_ ink: SanctusPageInk) -> some View {
@@ -972,18 +1354,19 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
 
     private func filter(_ ink: SanctusPageInk) -> some View {
         HStack(spacing: 0) {
-            ForEach([("全部", false), ("漫游", true)], id: \.0) { name, roam in
-                Text(name).font(.system(size: 10.5, design: .serif)).tracking(2.6)
-                    .foregroundColor(onlyRoam == roam ? ink.title : ink.sub)
+            ForEach(WakeTab.allCases) { t in
+                Text(t.rawValue).font(.system(size: 10.5, design: .serif)).tracking(t.rawValue.count > 2 ? 1.6 : 2.6)
+                    .foregroundColor(tab == t ? ink.title : ink.sub)
+                    .lineLimit(1)
                     .frame(maxWidth: .infinity).frame(height: 26)
-                    .background(Capsule().fill(onlyRoam == roam ? (ink.dark ? Color.white.opacity(0.14) : Color.white) : .clear)
-                        .shadow(color: Color.black.opacity(onlyRoam == roam && !ink.dark ? 0.08 : 0), radius: 3, y: 1))
+                    .background(Capsule().fill(tab == t ? (ink.dark ? Color.white.opacity(0.14) : Color.white) : .clear)
+                        .shadow(color: Color.black.opacity(tab == t && !ink.dark ? 0.08 : 0), radius: 3, y: 1))
                     .contentShape(Capsule())
-                    .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { onlyRoam = roam } }
+                    .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { tab = t } }
             }
         }
         .padding(3)
-        .frame(width: 140)
+        .frame(width: 284)
         .background(Capsule().fill(cardFill))
         .overlay(Capsule().stroke(cardEdge, lineWidth: 0.6))
         .frame(maxWidth: .infinity)
@@ -1048,16 +1431,18 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
                             .overlay(alignment: .leading) { Rectangle().fill(accent.opacity(0.5)).frame(width: 1.5) }
                     }
                     if !w.images.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(w.images, id: \.self) { raw in
-                                    let u = AlcoveAPI.attachmentURL(raw)
-                                    CachedImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Rectangle().fill(accent.opacity(0.12)) }
-                                        .frame(width: 92, height: 92)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                        .contentShape(Rectangle())
-                                        .onTapGesture { viewing = u }
-                                }
+                        // 照效果图：一张就横着铺满，两三张平分这一行
+                        HStack(spacing: 6) {
+                            ForEach(w.images.prefix(3), id: \.self) { raw in
+                                let u = AlcoveAPI.attachmentURL(raw)
+                                Color.clear.frame(height: 112).frame(maxWidth: .infinity)
+                                    .overlay {
+                                        CachedImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Rectangle().fill(accent.opacity(0.12)) }
+                                            .allowsHitTesting(false)
+                                    }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { viewing = u }
                             }
                         }
                     }
@@ -1079,6 +1464,10 @@ struct WakeHoursView: View {   // 1116 别叫 WakeTimelineView：NativeHouseView
                                     .background(Capsule().fill(accent.opacity(0.12)))
                             }
                         }
+                    }
+                    if w.kind != "看了一眼" && !(w.mind.isEmpty && w.toHer.isEmpty) {
+                        HStack { Spacer(minLength: 0); sayButton(quote(w, day: pageDay), ink) }
+                            .padding(.bottom, -8)
                     }
                 }
                 .padding(.horizontal, roam ? 16 : 15).padding(.vertical, roam ? 14 : 11)
