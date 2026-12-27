@@ -1474,10 +1474,9 @@ private struct RoundtableRow: View {
                     ChatVideoBubble(videoURL: AlcoveAPI.attachmentURL(raw),
                                     posterURL: AlcoveAPI.attachmentURL(ChatVideoBubble.posterRaw(raw)))
                 } else if let raw = msg.attachmentURL {
-                    Link(destination: AlcoveAPI.attachmentURL(raw)) {
-                        Label(msg.attachmentFilename ?? "附件", systemImage: "doc.fill")
-                            .padding(12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }
+                    // 1227 #8302 原来是 Link 丢给 Safari，Safari 没钥匙被前门拦；换成主聊天那张文件卡，视频长按也能存
+                    DocumentAttachmentCard(url: AlcoveAPI.attachmentURL(raw),
+                                           filename: msg.attachmentFilename ?? "附件", theme: theme)
                 }
                 if !msg.text.isEmpty { bubble }
                 if !msg.hiddenFrom.isEmpty {

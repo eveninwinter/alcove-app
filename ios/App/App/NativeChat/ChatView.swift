@@ -8679,6 +8679,7 @@ struct DocumentAttachmentCard: View {   // 1027 #4445 工作室的文件也用�
         }
         .buttonStyle(.plain)
         .disabled(loading)
+        .modifier(VideoSaveMenu(url: url, filename: filename, enabled: ["MP4", "MOV", "M4V"].contains(ext)))
     }
 
     @MainActor private func open() async {
@@ -10523,6 +10524,55 @@ enum PhotoLibrarySaver {
             return true
         } catch {
             return false
+        }
+    }
+
+    /// 1227 #8302 长按视频「存到相册」：带 App 的钥匙下到本地，原文件原样进相册；成没成都在顶上说一句
+    @MainActor static func saveVideo(_ url: URL, filename: String? = nil) async {
+        let banner = VideoSendStatus.shared
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            banner.show("没有相册权限，去手机设置里给 App 打开", autoHide: true)
+            return
+        }
+        banner.show("正在存到相册…")
+        guard let file = try? await VideoFileCache.localFile(for: url) else {
+            banner.show("视频没下下来，再试一次", autoHide: true)
+            return
+        }
+        do {
+            try await addVideo(file, filename: filename)
+            banner.show("存进相册了", autoHide: true)
+        } catch {
+            banner.show("没存进相册，再试一次", autoHide: true)
+        }
+    }
+
+    /// 不挂 @MainActor：相册在它自己的线程上跑这个闭包，绑了主线程会闪退
+    private static func addVideo(_ file: URL, filename: String?) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            let options = PHAssetResourceCreationOptions()
+            options.originalFilename = filename
+            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: options)
+        }
+    }
+}
+
+/// 视频气泡和视频文件卡共用的长按菜单；不是视频就不挂菜单
+struct VideoSaveMenu: ViewModifier {
+    let url: URL
+    var filename: String? = nil
+    var enabled = true
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.contextMenu {
+                Button {
+                    Task { await PhotoLibrarySaver.saveVideo(url, filename: filename) }
+                } label: { Label("存到相册", systemImage: "square.and.arrow.down") }
+            }
+        } else {
+            content
         }
     }
 }
@@ -12678,6 +12728,7 @@ struct ChatVideoBubble: View {
         .contentShape(shape)
         .chatPhotoRim(shape)
         .onTapGesture { playing = true }
+        .modifier(VideoSaveMenu(url: videoURL))
         .task(id: posterURL) {
             if let a = ChatPhotoAspect.get(posterURL) { aspect = a; return }
             if let img = await ImageDiskCache.shared.image(for: posterURL), img.size.height > 0 {
