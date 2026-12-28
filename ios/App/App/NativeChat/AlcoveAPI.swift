@@ -426,8 +426,10 @@ enum AlcoveAPI {
     }
 
     // 返回服务器确认的记录；睡眠闸门拦下时 asleep=true
-    static func send(text: String) async throws -> (record: ChatMessage?, asleep: Bool) {
+    /// cid：这句话的号。重发带同一个号，后台认得出是同一句，不落第二条（1228 #8335）
+    static func send(text: String, cid: String? = nil) async throws -> (record: ChatMessage?, asleep: Bool) {
         var body: [String: Any] = ["text": text]
+        if let cid { body["cid"] = cid }
         if isSideRoom { body["room"] = chatRoom }   // 0926 API 房间：后端直接交给中转站，不碰 tmux；1125 pi 房间落 pi.db
         let obj = try await postJSON("/api/send", body: body)
         // 1209 #7196 前门回 502 时也带一段 JSON（{"error":…}），以前当成发出去了、那句一直挂着；没写 ok 就算没发出去
@@ -548,8 +550,9 @@ enum AlcoveAPI {
     }
 
     // 攒气泡：气泡上屏入库但不触发回复，返回已攒条数
-    static func sendHold(text: String) async throws -> (held: Int, record: ChatMessage?) {
+    static func sendHold(text: String, cid: String? = nil) async throws -> (held: Int, record: ChatMessage?) {
         var body: [String: Any] = ["text": text, "hold": true]
+        if let cid { body["cid"] = cid }
         // 0927 任务#2998：API 房间攒的原来没带 room，掉进 tmux 的攒气泡队列，API 的他只看到最后一句
         if isSideRoom { body["room"] = chatRoom }
         let obj = try await postJSON("/api/send", body: body)

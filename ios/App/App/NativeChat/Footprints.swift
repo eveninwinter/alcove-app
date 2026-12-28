@@ -239,7 +239,7 @@ final class OfflineOutbox: ObservableObject {
                 guard let r = await FootprintStore.shared.uploadTrack(it.ref) else { break loop }
                 batch.append(["text": r.0, "ts": it.ts, "offline": it.offline]); marks.append(("track", r.1))
             default:
-                batch.append(["text": it.text, "ts": it.ts, "offline": it.offline])
+                batch.append(["text": it.text, "ts": it.ts, "offline": it.offline, "cid": it.id])   // 1228 #8335 同一句话同一个号
             }
             sent.append(it)
         }

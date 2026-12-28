@@ -275,9 +275,11 @@ final class ChatStore: ObservableObject {
             for (i, it) in sent.enumerated() {
                 guard let idx = self.messages.lastIndex(where: { $0.pending && $0.role == "user" && ($0.ts == it.ts || $0.text == it.text) }) else { continue }
                 var t = Transaction(); t.disablesAnimations = true
-                if i < landed.count, landed[i].ts == it.ts {
+                if landed.count == sent.count {
+                    // 后台按送去的顺序一条回一条。时间跟本地对不上的（头一遍其实到了，拿的是那时的时间）也得换过来，
+                    // 不然轮询再接一条服务器的，屏上就是两条（1228 #8335）
                     var rec = landed[i]; rec.offlineAtSend = it.offline
-                    withTransaction(t) { self.messages[idx] = rec }
+                    self.settle(self.messages[idx].uid, rec)
                 } else {
                     withTransaction(t) { self.messages[idx].pending = false }
                 }
@@ -357,13 +359,10 @@ final class ChatStore: ObservableObject {
         let gen = heldGen
         Task {
             do {
-                let (held, rec) = try await AlcoveAPI.sendHold(text: trimmed)
+                let (held, rec) = try await AlcoveAPI.sendHold(text: trimmed, cid: local.uid.uuidString)
+                if let confirmed = rec { settle(local.uid, confirmed) }
                 guard gen == heldGen else { return }
                 heldCount = held
-                if let confirmed = rec,
-                   let idx = messages.lastIndex(where: { $0.uid == local.uid }) {
-                    messages[idx] = confirmed
-                }
             } catch {
                 connectionError = true
                 markFailed([local.uid], held: [local.uid])
@@ -1169,14 +1168,10 @@ final class ChatStore: ObservableObject {
         optimisticTyping()
         Task {
             do {
-                let (rec, asleep) = try await AlcoveAPI.send(text: trimmed)
+                let (rec, asleep) = try await AlcoveAPI.send(text: trimmed, cid: local.uid.uuidString)
                 if var confirmed = rec {
                     confirmed.asleepAtSend = asleep || confirmed.asleepAtSend
-                    if let idx = messages.lastIndex(where: { $0.uid == local.uid }) {
-                        // 1016 本地那条换成服务器那条：不带动画，免得淡出淡入（毛玻璃会闪）
-                        var t = Transaction(); t.disablesAnimations = true
-                        withTransaction(t) { messages[idx] = confirmed }
-                    }
+                    settle(local.uid, confirmed)
                 }
                 if let h = try? await AlcoveAPI.heldCount() { heldCount = h }
             } catch {
@@ -1188,7 +1183,7 @@ final class ChatStore: ObservableObject {
                     // 1209 #7206 她：没发出去的那条不许消失、不许另起一条——就是屏上原来这一条，挂小钟等着，重发成功了它自己变成发出去的
                     let noNet = NetWatch.isNetError(error)
                     if noNet { NetWatch.shared.markOffline() }
-                    queueOffline(trimmed, at: local.date, offline: noNet)
+                    queueOffline(trimmed, at: local.date, offline: noNet, cid: local.uid.uuidString)
                 } else {
                     markFailed([local.uid])
                 }
@@ -1197,8 +1192,9 @@ final class ChatStore: ObservableObject {
     }
 
     /// 1206 #7029 没网时发的话：先按写下的时间画在聊天页（小钟 + 离线ing），有网了 OfflineOutbox 一批补发、只叫他回一次
-    func queueOffline(_ text: String, at date: Date = Date(), offline: Bool = true) {
-        OfflineOutbox.shared.add(OutboxItem(id: UUID().uuidString, kind: "text", text: text,
+    /// cid：刚才在线发过一遍的那句，接着用它原来的号（那一遍可能其实到了）
+    func queueOffline(_ text: String, at date: Date = Date(), offline: Bool = true, cid: String? = nil) {
+        OfflineOutbox.shared.add(OutboxItem(id: cid ?? UUID().uuidString, kind: "text", text: text,
                                             ts: FPTime.stamp(date), ref: "", offline: offline))
     }
 
@@ -1315,16 +1311,13 @@ final class ChatStore: ObservableObject {
                 for (i, text) in items.enumerated() {
                     var rec: ChatMessage?
                     if i < items.count - 1 {
-                        rec = try await AlcoveAPI.sendHold(text: text).record
+                        rec = try await AlcoveAPI.sendHold(text: text, cid: locals[i].uid.uuidString).record
                     } else {
-                        let (r, asleep) = try await AlcoveAPI.send(text: text)
+                        let (r, asleep) = try await AlcoveAPI.send(text: text, cid: locals[i].uid.uuidString)
                         rec = r
                         if asleep { rec?.asleepAtSend = true }
                     }
-                    if let confirmed = rec, let idx = messages.lastIndex(where: { $0.uid == locals[i].uid }) {
-                        var t = Transaction(); t.disablesAnimations = true
-                        withTransaction(t) { messages[idx] = confirmed }
-                    }
+                    if let confirmed = rec { settle(locals[i].uid, confirmed) }
                 }
                 if let h = try? await AlcoveAPI.heldCount() { heldCount = h }
             } catch {
@@ -1334,12 +1327,23 @@ final class ChatStore: ObservableObject {
                     let noNet = NetWatch.isNetError(error)
                     if noNet { NetWatch.shared.markOffline() }
                     let rest = locals.filter { l in messages.contains { $0.uid == l.uid && $0.pending } }
-                    for l in rest { queueOffline(l.text, at: l.date, offline: noNet) }
+                    for l in rest { queueOffline(l.text, at: l.date, offline: noNet, cid: l.uid.uuidString) }
                 } else {
                     // 已经换成服务器那条的不动，还挂着本地的那几句标失败；最后一句以外都是攒着的
                     markFailed(locals.map(\.uid), held: locals.dropLast().map(\.uid))
                 }
             }
+        }
+    }
+
+    /// 1228 #8335 本地那条换成服务器那条。轮询已经先把服务器那条接进来了（回执慢的时候），就收掉本地这条，屏上不许剩两条。
+    /// 不带动画，免得淡出淡入（毛玻璃会闪）
+    private func settle(_ uid: UUID, _ rec: ChatMessage) {
+        guard let idx = messages.lastIndex(where: { $0.uid == uid }) else { return }
+        let landed = messages.contains { !$0.pending && $0.ts == rec.ts && $0.role == rec.role && $0.uid != uid }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) {
+            if landed { _ = messages.remove(at: idx) } else { messages[idx] = rec }
         }
     }
 
@@ -1373,16 +1377,13 @@ final class ChatStore: ObservableObject {
                 do {
                     var rec: ChatMessage?
                     if wake && i == failed.count - 1 {
-                        let (r, asleep) = try await AlcoveAPI.send(text: m.text)
+                        let (r, asleep) = try await AlcoveAPI.send(text: m.text, cid: m.uid.uuidString)
                         rec = r
                         if asleep { rec?.asleepAtSend = true }
                     } else {
-                        rec = try await AlcoveAPI.sendHold(text: m.text).record
+                        rec = try await AlcoveAPI.sendHold(text: m.text, cid: m.uid.uuidString).record
                     }
-                    if let confirmed = rec, let idx = messages.lastIndex(where: { $0.uid == m.uid }) {
-                        var t = Transaction(); t.disablesAnimations = true
-                        withTransaction(t) { messages[idx] = confirmed }
-                    }
+                    if let confirmed = rec { settle(m.uid, confirmed) }
                 } catch {
                     connectionError = true
                     let rest = failed[i...]
