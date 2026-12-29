@@ -112,6 +112,83 @@ enum FPDisk {
     static func photoURL(_ file: String) -> URL { dir.appendingPathComponent(file) }
 }
 
+/// 1229 她：「我不希望没网的时候变成这样，家里所有东西我都点不了」——聊天页以前只等服务器，没网就一直转圈，
+/// 顶栏、打字框、侧栏全挂在聊天列表上，一起出不来。这里给每间房在手机里留一份最近 300 条（服务器原样的记录），
+/// 开门两秒还没拿到就先摆这份。拉整页时整份换，轮询来新的并进去，删 / 重来 / 编辑 / 终端回退跟着一起拿掉。
+enum ChatShelf {
+    private static let q = DispatchQueue(label: "alcove.chatshelf", qos: .userInitiated)
+    private static let keep = 300
+    private static let dir: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        var d = base.appendingPathComponent("chat-shelf", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? d.setResourceValues(v)
+        return d
+    }()
+
+    private static func file(_ room: String) -> URL { dir.appendingPathComponent(room + ".json") }
+    private static func key(_ r: [String: Any]) -> String {
+        (r["role"] as? String ?? "") + "\u{1f}" + (r["ts"] as? String ?? "")
+    }
+    private static func read(_ room: String) -> [[String: Any]] {
+        guard let data = try? Data(contentsOf: file(room)),
+              let obj = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        return obj as? [[String: Any]] ?? []
+    }
+    private static func write(_ recs: [[String: Any]], _ room: String) {
+        guard let data = try? JSONSerialization.data(withJSONObject: Array(recs.suffix(keep))) else { return }
+        try? data.write(to: file(room), options: .atomic)
+    }
+
+    static func replace(_ recs: [[String: Any]], room: String) {
+        q.async { write(recs, room) }
+    }
+
+    /// 同时间 + 同角色就是同一条，换成新的；一条都没变就不写盘（刚放行的会被轮询重复送）
+    static func merge(_ recs: [[String: Any]], room: String) {
+        q.async {
+            var all = read(room)
+            guard !all.isEmpty else { return }   // 还没存过整页，别只存几条冒充整页
+            var changed = false
+            for r in recs {
+                if let i = all.lastIndex(where: { key($0) == key(r) }) {
+                    if !(all[i] as NSDictionary).isEqual(to: r) { all[i] = r; changed = true }
+                } else {
+                    let ts = r["ts"] as? String ?? ""
+                    let at = all.lastIndex(where: { ($0["ts"] as? String ?? "") <= ts }).map { $0 + 1 } ?? 0
+                    all.insert(r, at: at)
+                    changed = true
+                }
+            }
+            if changed { write(all, room) }
+        }
+    }
+
+    /// textOnly：带图、带思绪的那种删只清正文，壳留着（跟聊天页一样）
+    static func drop(_ gone: [(role: String, ts: String)], room: String, textOnly: Bool = false) {
+        let keys = Set(gone.map { $0.role + "\u{1f}" + $0.ts })
+        guard !keys.isEmpty else { return }
+        q.async {
+            var all = read(room)
+            guard all.contains(where: { keys.contains(key($0)) }) else { return }
+            if textOnly {
+                for i in all.indices where keys.contains(key(all[i])) { all[i]["text"] = "" }
+            } else {
+                all.removeAll { keys.contains(key($0)) }
+            }
+            write(all, room)
+        }
+    }
+
+    static func load(room: String) async -> [ChatMessage] {
+        await withCheckedContinuation { c in
+            q.async { c.resume(returning: read(room).compactMap { ChatMessage(json: $0) }) }
+        }
+    }
+}
+
 // MARK: - 有没有网
 
 @MainActor

@@ -293,9 +293,11 @@ final class ChatStore: ObservableObject {
             await self?.initialLoad()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: self?.pollInterval() ?? 2_500_000_000)
-                await self?.pollOnce()
+                // 1229 开门那次整页一直没拿到，就接着要整页，要到了才转成只问新的
+                if self?.everLoaded == false { await self?.initialLoad() } else { await self?.pollOnce() }
             }
         }
+        Task { [weak self] in await self?.openWithoutNet() }
         // v1.1 SSE：只维持一条长连接，不再每秒轮询实时预览。
         liveTask = Task { [weak self] in
             await self?.consumeLiveStream()
@@ -576,23 +578,47 @@ final class ChatStore: ObservableObject {
         // 0927 她报的「切房间先跳到顶再滑到底、很卡」：原来这里先清空 + loading=true，聊天页整个列表被拆掉换成转圈，
         // 载完再新建一个列表——新列表从最顶上开始，再连着滚七八次到底。现在列表不拆，记录载好整批换上，滚一次。
         switchingRoom = true
+        showingShelf = false
+        roomWaiting = target
+        // 1229 没网时换房间也别干等：两秒没拿到就摆那间存在手机里的
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await showRoomShelf(target)
+        }
         Task {
             do {
                 let recs = try await AlcoveAPI.history(limit: 300)
                 guard room == target else { return }
+                roomWaiting = nil
                 messages = recs
                 lastTs = recs.last?.ts
                 isViewingHistory = false
+                everLoaded = true
+                if loading { loading = false }
                 if connectionError { connectionError = false }
             } catch {
                 guard room == target else { return }
-                messages = []
-                connectionError = true
+                await showRoomShelf(target)
             }
             roomSwitchTick += 1
             try? await Task.sleep(nanoseconds: 800_000_000)
             if room == target { switchingRoom = false }
         }
+    }
+
+    /// 正在等哪间房的记录（拿到了、或者已经摆了手机里那份，就清掉）
+    private var roomWaiting: String?
+    private func showRoomShelf(_ target: String) async {
+        guard roomWaiting == target, room == target else { return }
+        let saved = await ChatShelf.load(room: target)
+        guard roomWaiting == target, room == target else { return }
+        roomWaiting = nil
+        messages = saved
+        lastTs = saved.last?.ts
+        isViewingHistory = false
+        connectionError = true
+        if loading { loading = false }
+        roomSwitchTick += 1
     }
 
     // 前后台切换后强制刷新
@@ -602,14 +628,62 @@ final class ChatStore: ObservableObject {
         Task { await initialLoad() }
     }
 
+    /// 整页记录真从服务器拿到过一次没有
+    private var everLoaded = false
+    /// 屏上现在摆的是手机里存的那份
+    private var showingShelf = false
+
+    /// 1229 没网也得进得了门。手机彻底没网时请求会一直等到有网（session 开了 waitsForConnectivity），不报错也不超时，
+    /// 所以不能等它失败，只能看钟：两秒没拿到就摆手机里存的；一条都没存过的，六秒也把门打开。
+    /// 别改成一开门就摆：糖玻璃要等窗口搭完才能挂（见 ChatView 里 #6492 那段），两秒跟平时联网进门差不多，她这会儿还在开屏页
+    private func openWithoutNet() async {
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        guard loading else { return }
+        let target = room
+        let saved = await ChatShelf.load(room: target)
+        if saved.isEmpty { try? await Task.sleep(nanoseconds: 4_000_000_000) }
+        guard loading else { return }
+        if room == target {
+            messages = keepingFailed(saved)
+            lastTs = saved.last?.ts
+            showingShelf = !saved.isEmpty
+        }
+        connectionError = true
+        loading = false
+        AppDiag.mark("history:shelf \(saved.count)（没等到服务器，先摆手机里存的）")
+    }
+
+    /// 头一回还没拿到之前，同一间房只挂一问：没网时攒着的几问会在来网那一刻一起回来，把屏换好几遍
+    private var firstLoadRoom: String?
+
     private func initialLoad() async {
+        let target = room
+        if !everLoaded {
+            guard firstLoadRoom != target else { return }
+            firstLoadRoom = target
+        }
+        defer { if firstLoadRoom == target { firstLoadRoom = nil } }
         do {
             temporarilyHiddenTextTs.removeAll()
             temporarilyHiddenPhotoTs.removeAll()
             AppDiag.mark("history:request")   // 1130 #6488 看门的步骤
             let recs = try await AlcoveAPI.history(limit: 300)
             AppDiag.mark("history:received \(recs.count)")
-            messages = keepingFailed(recs)
+            // 1229 没网时这一问能挂很久，中间换了房间就作废，新房间自己会拉
+            guard room == target else { return }
+            if showingShelf, let head = recs.first?.ts,
+               messages.contains(where: { !$0.pending && $0.ts >= head }) {
+                // 接着手机里那份往下添，不整批换：她可能正往上翻着看，整批换会跳
+                let keys = Set(recs.map { $0.role + "\u{1f}" + $0.ts })
+                messages.removeAll {
+                    !$0.pending && !$0.isLive && $0.ts >= head && !keys.contains($0.role + "\u{1f}" + $0.ts)
+                }
+                appendNew(recs)
+            } else {
+                messages = keepingFailed(recs)
+            }
+            showingShelf = false
+            everLoaded = true
             lastTs = recs.last?.ts
             isViewingHistory = false
             loading = false
@@ -617,6 +691,16 @@ final class ChatStore: ObservableObject {
             AppDiag.mark("history:applied（loading 已关，等页面换成消息列表）")
         } catch {
             AppDiag.mark("history:error \(error.localizedDescription)")
+            NetWatch.shared.noteFailure(error)
+            guard room == target else { return }
+            if !everLoaded && messages.isEmpty {
+                let saved = await ChatShelf.load(room: target)
+                if room == target && messages.isEmpty {
+                    messages = keepingFailed(saved)
+                    lastTs = saved.last?.ts
+                    showingShelf = !saved.isEmpty
+                }
+            }
             loading = false
             connectionError = true
         }
@@ -1024,6 +1108,10 @@ final class ChatStore: ObservableObject {
         }
         guard messages.contains(where: { keys.contains($0.role + "\u{1f}" + $0.ts) }) else { return }
         messages.removeAll { keys.contains($0.role + "\u{1f}" + $0.ts) }
+        ChatShelf.drop(gone.compactMap { g in
+            guard let ts = g["ts"] as? String, let role = g["role"] as? String else { return nil }
+            return (role: role, ts: ts)
+        }, room: room)
     }
 
     private func applyReactionUpdates(_ ups: [[String: Any]]) {
@@ -1225,6 +1313,7 @@ final class ChatStore: ObservableObject {
                 let hidden = try await AlcoveAPI.rerollLastReply()
                 for t in hidden { deletedMessageTs.insert(t) }
                 messages.removeAll { $0.role == "assistant" && hidden.contains($0.ts) }
+                ChatShelf.drop(hidden.map { (role: "assistant", ts: $0) }, room: room)
             } catch {
                 rerollNote = error.localizedDescription
             }
@@ -1249,6 +1338,7 @@ final class ChatStore: ObservableObject {
                 try await AlcoveAPI.editRewind(ts: msg.ts)
                 if let idx = messages.firstIndex(where: { $0.uid == msg.uid }) {
                     for m in messages[idx...] { deletedMessageTs.insert(m.ts) }
+                    ChatShelf.drop(messages[idx...].map { (role: $0.role, ts: $0.ts) }, room: room)
                     messages.removeSubrange(idx...)
                 }
                 done(true)
@@ -1283,6 +1373,7 @@ final class ChatStore: ObservableObject {
                 try await AlcoveAPI.editRewind(ts: first.ts)
                 if let idx = messages.firstIndex(where: { $0.uid == first.uid }) {
                     for m in messages[idx...] { deletedMessageTs.insert(m.ts) }
+                    ChatShelf.drop(messages[idx...].map { (role: $0.role, ts: $0.ts) }, room: room)
                     messages.removeSubrange(idx...)
                 }
                 done(true)
@@ -1419,6 +1510,7 @@ final class ChatStore: ObservableObject {
         } else {
             messages.removeAll { $0.uid == msg.uid }
         }
+        ChatShelf.drop([(role: msg.role, ts: msg.ts)], room: room, textOnly: keepsAttachment)
         Task {
             do {
                 try await AlcoveAPI.deleteMessage(ts: msg.ts, textOnly: keepsAttachment)
@@ -1447,6 +1539,8 @@ final class ChatStore: ObservableObject {
         for index in messages.indices where clearIDs.contains(messages[index].uid) {
             messages[index].text = ""
         }
+        ChatShelf.drop(selected.filter { !keepsShell($0) }.map { (role: $0.role, ts: $0.ts) }, room: room)
+        ChatShelf.drop(selected.filter(keepsShell).map { (role: $0.role, ts: $0.ts) }, room: room, textOnly: true)
         Task {
             for msg in selected {
                 try? await AlcoveAPI.deleteMessage(

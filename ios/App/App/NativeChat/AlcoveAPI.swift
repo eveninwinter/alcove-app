@@ -258,8 +258,11 @@ enum AlcoveAPI {
     static var isSideRoom: Bool { chatRoom == "api" }
 
     static func history(limit: Int = 300) async throws -> [ChatMessage] {
+        let room = chatRoom   // 等回来的工夫她可能切了房间，存的时候认发问那一刻的
         let obj = try await getJSON("/api/history?limit=\(limit)" + roomQuery)
-        let raw = obj["records"] as? [[String: Any]] ?? []
+        // 1229 回来的是报错（后台正重启）就当没拿到，别拿空的把屏上和手机里存的盖掉
+        guard let raw = obj["records"] as? [[String: Any]] else { throw URLError(.badServerResponse) }
+        if limit >= 300 { ChatShelf.replace(raw, room: room) }
         return raw.compactMap(ChatMessage.init(json:))
     }
 
@@ -299,9 +302,11 @@ enum AlcoveAPI {
             let enc = timestampQueryValue(s)
             path += "&since=\(enc)"
         }
+        let room = chatRoom
         let obj = try await getJSON(path)
         let chat = obj["chat"] as? [String: Any] ?? [:]
         let raw = chat["new_records"] as? [[String: Any]] ?? []
+        if !raw.isEmpty { ChatShelf.merge(raw, room: room) }   // 1229 手机里那份跟着添新的
         let status = obj["status"] as? [String: Any] ?? [:]
         let call = status["call"] as? [String: Any] ?? [:]
         return PollResult(
