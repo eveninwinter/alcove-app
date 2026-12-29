@@ -454,10 +454,10 @@ struct NativeHouseSheet: View {
                 withAnimation(.easeOut(duration: 0.2)) { showRoundtable() }
             }
         // 1126 群聊也走全屏，交给 RootView（presentHouse 认得 .group）
-        case .group:
+        case .group, .nursery:
             dismiss()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                NotificationCenter.default.post(name: .alcoveOpenHouse, object: HouseDestination.group.rawValue)
+                NotificationCenter.default.post(name: .alcoveOpenHouse, object: target.rawValue)
             }
         default:
             withAnimation(.easeInOut(duration: 0.18)) { route = target }
@@ -610,7 +610,7 @@ struct NativeHouseDrawer: View {
                         drawerRow(.roof, detail: "陈檐住在这层")
                         drawerRow(.pond, detail: "念头、许愿与朋友圈")
                         drawerRow(.tarot, detail: "抽一张牌，让他解")   // 0902 占星室
-                        drawerRow(.nursery, detail: "晞晞的房间，敲门她就应")   // 1229 #8354 放回来
+                        drawerRow(.nursery, detail: "你、陈璟和晞晞，三个人说话")   // 1229 #8354 放回来
                         drawerRow(.wallet, detail: "他的钱包、心愿单和你的拍板")   // 0907 钱包
                         drawerRow(.shop, detail: "你上架，他拿挣的钱来买")       // 0909 商店
                         drawerRow(.letterbox, detail: "你和陈璟的往来书信")

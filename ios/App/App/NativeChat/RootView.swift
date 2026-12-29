@@ -18,6 +18,7 @@ struct RootView: View {
     @AppStorage("alcove.chatRoom") private var chatRoom = "cli"
     @State private var showApiContext = false
     @State private var showRoundtable = false   // 0731 圆桌：她要全屏，所以不走面板那条 sheet
+    @State private var groupRoom: GroupRoom = .home   // 1229 #8357 群聊页也给晞晞用（育儿室）
     @State private var showGroup = false   // 1126 #6134 群聊：跟圆桌一样全屏
     // 任务#1309/#1310：一起听开着且在放歌，大卡就钉在聊天页顶部，一直在；
     // 聊天在卡下面照聊。卡右上角小叉 = 结束一起听。
@@ -171,7 +172,7 @@ struct RootView: View {
                 .zIndex(21)
             }
             if showGroup {
-                GroupChatView(onDismiss: {
+                GroupChatView(room: groupRoom, onDismiss: {
                     withAnimation(.easeOut(duration: 0.15)) { showGroup = false }
                 })
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -917,7 +918,8 @@ struct RootView: View {
             withAnimation(.easeOut(duration: 0.2)) { showHouseDrawer = false }
         case .terminal: showTerminal = true
         case .roundtable: markRoundtableRead(); showRoundtable = true
-        case .group: withAnimation(.easeOut(duration: 0.2)) { showGroup = true }
+        case .group: groupRoom = .home; withAnimation(.easeOut(duration: 0.2)) { showGroup = true }
+        case .nursery: groupRoom = .xixi; withAnimation(.easeOut(duration: 0.2)) { showGroup = true }
         default:
             presentHouse(target)
         }
@@ -934,7 +936,8 @@ struct RootView: View {
             withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) { showHouseDrawer = true }
             return
         }
-        if target == .group {   // 1126 群聊全屏，不进面板
+        if target == .group || target == .nursery {   // 1126 群聊全屏，不进面板；1229 晞晞那页同一个壳
+            groupRoom = target == .nursery ? .xixi : .home
             withAnimation(.easeOut(duration: 0.2)) { showGroup = true }
             return
         }

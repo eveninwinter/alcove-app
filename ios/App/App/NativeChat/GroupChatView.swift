@@ -7,6 +7,12 @@ import PhotosUI
 // 隅和陈璟用 yu.py 私下说的话也记进 group.db（只记不叫），她在这里看得见。
 // 头像、气泡颜色三个人各管各的（GroupLook，存在本机），右上角齿轮进设置。
 
+/// 1229 #8357 她：「就正常聊天页面啊」——育儿室不另做样子，跟群聊共用这一页：home 是陈霁、陈璟、隅，xixi 是陈霁、陈璟、晞晞
+enum GroupRoom {
+    case home, xixi
+    var people: [String] { self == .xixi ? ["ji", "jing", "xi"] : GroupLook.people }
+}
+
 struct GroupRecord: Identifiable, Equatable {
     let id: Int
     let ts: String
@@ -14,6 +20,7 @@ struct GroupRecord: Identifiable, Equatable {
     let name: String
     let text: String
     let attachmentURL: String?
+    var kind = ""         // 只有晞晞那页用：letter 是她寄来的信
 
     var isMine: Bool { who == "ji" }
     var date: Date? { GroupRecord.parse(ts) }
@@ -32,7 +39,17 @@ final class GroupChatStore: ObservableObject {
     @Published var records: [GroupRecord] = []
     @Published var name = "三心一意"
     @Published var sending = false
+    /// 晞晞那页：她回一句要等几秒，先把陈霁这句和一个「…」摆上去，回话到了再换成后台那份
+    @Published private var pending: [GroupRecord] = []
     private var timer: Task<Void, Never>?
+    let room: GroupRoom
+
+    init(room: GroupRoom = .home) {
+        self.room = room
+        if room == .xixi { name = "晞晞" }
+    }
+
+    var shown: [GroupRecord] { records + pending }
 
     func start() {
         timer?.cancel()
@@ -48,6 +65,7 @@ final class GroupChatStore: ObservableObject {
 
     func poll() async {
         let since = records.last?.id ?? 0
+        if room == .xixi { await pollXixi(since: since); return }
         guard let obj = try? await AlcoveAPI.getRaw("/api/group/poll?since=\(since)") else { return }
         if let n = obj["name"] as? String, !n.isEmpty, n != name { name = n }
         let rows = (obj["records"] as? [[String: Any]] ?? []).compactMap { r -> GroupRecord? in
@@ -64,12 +82,49 @@ final class GroupChatStore: ObservableObject {
     func send(_ text: String) async -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
+        if room == .xixi { return await xixi("/api/nursery/say", ["text": t], showing: t) }
         sending = true
         defer { sending = false }
         guard let obj = try? await AlcoveAPI.postRaw("/api/group/send", body: ["who": "ji", "text": t]),
               obj["ok"] as? Bool == true else { return false }
         await poll()
         return true
+    }
+
+    // MARK: 晞晞那页（/api/nursery/*）
+
+    private func pollXixi(since: Int) async {
+        guard let obj = try? await AlcoveAPI.getRaw("/api/nursery/feed?since=\(since)") else { return }
+        let rows = (obj["items"] as? [[String: Any]] ?? []).compactMap { r -> GroupRecord? in
+            guard let id = r["id"] as? Int else { return nil }
+            let kind = r["kind"] as? String ?? ""
+            if kind == "birth" || kind.hasPrefix("cli:") { return nil }
+            var who = ["mama": "ji", "papa": "jing", "child": "xi"][r["who"] as? String ?? ""] ?? "note"
+            let isLetter = kind == "event:nursery.letter"
+            // 回家、搬走这些旁白，抱抱摸摸这些动作，都是中间一行小字
+            if kind.hasPrefix("act:") || (kind.hasPrefix("event:") && !isLetter) { who = "note" }
+            return GroupRecord(id: id, ts: (r["ts"] as? String ?? "") + "+08:00", who: who, name: "",
+                               text: r["text"] as? String ?? "", attachmentURL: nil, kind: isLetter ? "letter" : "")
+        }
+        let known = Set(records.map(\.id))
+        let fresh = rows.filter { !known.contains($0.id) }
+        if !fresh.isEmpty { records.append(contentsOf: fresh) }
+    }
+
+    /// 说话、抱抱、写信都走这里
+    func xixi(_ path: String, _ body: [String: Any], showing: String? = nil) async -> Bool {
+        guard !sending else { return false }
+        sending = true
+        let now = ISO8601DateFormatter().string(from: Date())
+        var wait: [GroupRecord] = []
+        if let showing { wait.append(GroupRecord(id: Int.max - 1, ts: now, who: "ji", name: "", text: showing, attachmentURL: nil)) }
+        if path != "/api/nursery/write" { wait.append(GroupRecord(id: Int.max, ts: now, who: "xi", name: "", text: "…", attachmentURL: nil)) }
+        pending = wait
+        let obj = try? await AlcoveAPI.postRaw(path, body: body)
+        await poll()
+        pending = []
+        sending = false
+        return obj?["ok"] as? Bool == true
     }
 
     func rename(_ newName: String) async {
@@ -85,7 +140,7 @@ final class GroupChatStore: ObservableObject {
 /// 群聊里三个人的头像、气泡颜色（本机存）。头像没单独换过：她用自己的头像、陈璟用聊天页他的头像；隅默认一个写着「隅」的小圆
 enum GroupLook {
     static let people = ["ji", "jing", "yu"]
-    static let names = ["ji": "陈霁", "jing": "陈璟", "yu": "隅"]
+    static let names = ["ji": "陈霁", "jing": "陈璟", "yu": "隅", "xi": "晞晞"]
     static let stampKey = "groupLookStamp"
     static func avatarKey(_ who: String) -> String { "groupAvatar." + who }
     /// 1129 #6483 白天黑夜各一套
@@ -94,8 +149,12 @@ enum GroupLook {
     /// 隅没调过也给一点淡蓝，跟陈璟的灰分开
     static let yuDefault = Color(red: 0xB7/255, green: 0xCF/255, blue: 0xEA/255)
 
+    /// 晞晞没调过是淡紫，跟陈霁的粉、陈璟的灰都分得开
+    static let xiDefault = Color(red: 0xD6/255, green: 0xCB/255, blue: 0xF0/255)
+
     static func tint(_ who: String) -> Color? {
         if let hex = UserDefaults.standard.string(forKey: bubbleKey(who)), let c = Color(hexString: hex) { return c }
+        if who == "xi" { return xiDefault }
         return who == "yu" ? yuDefault : nil
     }
     /// 设置页色盘上显示的颜色（没调过时给个看着像原样的）
@@ -322,8 +381,9 @@ final class GroupWallStore: ObservableObject {
 }
 
 struct GroupChatView: View {
+    let room: GroupRoom
     let onDismiss: () -> Void
-    @StateObject private var store = GroupChatStore()
+    @StateObject private var store: GroupChatStore
     @StateObject private var wall = GroupWallStore()
     @AppStorage(AlcoveAppearance.themeKey) private var themeName = "haven"
     @AppStorage("chatFontSize") private var chatFontSize = 14
@@ -338,7 +398,14 @@ struct GroupChatView: View {
     @State private var showSettings = false
     @State private var frostedWall: CGRect?
     @State private var dockHeight: CGFloat = 70
+    @State private var writingLetter = false
     @FocusState private var focused: Bool
+
+    init(room: GroupRoom = .home, onDismiss: @escaping () -> Void) {
+        self.room = room
+        self.onDismiss = onDismiss
+        _store = StateObject(wrappedValue: GroupChatStore(room: room))
+    }
 
     /// 按钮白天粉、黑夜换黑亮面（跟主聊天糖玻璃一样，只认全屋那个按钮）
     @AppStorage(SugarHue.buttonKey) private var buttonHue = ""   // 1130 #6606 按钮换色（#6612 起存颜色）
@@ -384,8 +451,13 @@ struct GroupChatView: View {
             Button("好") { Task { await store.rename(nameDraft) } }
         }
         .sheet(isPresented: $showSettings) {
-            GroupSettingsSheet(name: store.name, onRename: { n in Task { await store.rename(n) } })
+            GroupSettingsSheet(room: room, name: store.name, onRename: { n in Task { await store.rename(n) } })
                 .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $writingLetter) {
+            XixiLetterSheet { text in await store.xixi("/api/nursery/write", ["text": text]) }
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
     }
@@ -394,8 +466,8 @@ struct GroupChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(store.records.enumerated()), id: \.element.id) { i, r in
-                        row(r, prev: i > 0 ? store.records[i - 1] : nil, next: i + 1 < store.records.count ? store.records[i + 1] : nil)
+                    ForEach(Array(store.shown.enumerated()), id: \.element.id) { i, r in
+                        row(r, prev: i > 0 ? store.shown[i - 1] : nil, next: i + 1 < store.shown.count ? store.shown[i + 1] : nil)
                             .id(r.id)
                     }
                 }
@@ -404,7 +476,7 @@ struct GroupChatView: View {
                 .padding(.bottom, 12)
             }
             .defaultScrollAnchor(.bottom)
-            .onChange(of: store.records.last?.id) { _, id in
+            .onChange(of: store.shown.last?.id) { _, id in
                 guard let id else { return }
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
             }
@@ -445,6 +517,7 @@ struct GroupChatView: View {
                 .accessibilityLabel("返回")
             Spacer(minLength: 4)
             Button {
+                guard room == .home else { return }
                 nameDraft = store.name
                 renaming = true
             } label: {
@@ -474,10 +547,28 @@ struct GroupChatView: View {
         // 1204 她：「把头像换成跟我主聊天一样的头像在气泡上方并且要带时间戳」——原来居中那行时间和气泡旁边的头像都撤了，
         // 每轮第一条上面一行：她自己是「时间 头像」靠右，陈璟和隅是「头像 时间」靠左；名字不写（主聊天也不写），认头像
         VStack(spacing: 0) {
-            if r.isMine { mine(r, head: newRound) } else { theirs(r, head: newRound) }
+            if r.who == "note" {
+                note(r)
+            } else if r.isMine {
+                mine(r, head: newRound)
+            } else {
+                theirs(r, head: newRound)
+            }
         }
         .padding(.top, newRound ? (prev == nil ? 4 : 12) : 0)
         .padding(.bottom, 6)
+    }
+
+    /// 中间一行小字：她回家了、你抱了抱她
+    private func note(_ r: GroupRecord) -> some View {
+        Text(r.text)
+            .font(.system(size: 11.5))
+            .foregroundColor(TreehouseInk.ink.opacity(0.62))
+            .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
+            .multilineTextAlignment(.center)
+            .lineSpacing(3)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
     }
 
     private func theirs(_ r: GroupRecord, head: Bool) -> some View {
@@ -531,6 +622,9 @@ struct GroupChatView: View {
         let shown = r.text.isEmpty ? (r.attachmentURL == nil ? "" : "[图片]") : r.text
         return SugarBubble(isUser: user, tint: GroupLook.tint(r.who), padV: BubblePadV.apply(7, bubblePadV),
                            fontSize: CGFloat(chatFontSize)) {
+            if r.kind == "letter" {
+                XixiLetter(id: r.id, text: r.text, fontSize: CGFloat(chatFontSize))
+            } else {
             Text(shown)
                 .font(KakaoPackStore.shared.fontName.map { Font.custom($0, fixedSize: CGFloat(chatFontSize)) }
                       ?? .system(size: CGFloat(chatFontSize), weight: BubbleTextWeight.fontWeight(textWeight)))
@@ -539,6 +633,7 @@ struct GroupChatView: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+            }
         }
     }
 
@@ -550,8 +645,19 @@ struct GroupChatView: View {
     // 底栏：跟主聊天糖玻璃同一块玻璃（左右对齐玻璃卡、往下提到 -10），里面白胶囊打字框＋亮面「发送」
     private var dock: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            if room == .xixi {
+                Menu {
+                    Button("抱抱") { Task { _ = await store.xixi("/api/nursery/act", ["action": "hug"]) } }
+                    Button("哄哄") { Task { _ = await store.xixi("/api/nursery/act", ["action": "soothe"]) } }
+                    Button("摸摸") { Task { _ = await store.xixi("/api/nursery/act", ["action": "touch"]) } }
+                    Button("写信") { writingLetter = true }
+                } label: {
+                    SugarRoundLabel(systemName: "plus", gloss: gloss)
+                }
+                .accessibilityLabel("抱抱、写信")
+            }
             TextField("", text: $draft,
-                      prompt: Text("想說什麼，都說給我聽嘛～").font(.system(size: 14))
+                      prompt: Text(room == .xixi ? "說給晞晞聽" : "想說什麼，都說給我聽嘛～").font(.system(size: 14))
                         .foregroundColor(GroupWall.follow(SugarPalette.placeholder, fallback: SugarPalette.placeholder)),
                       axis: .vertical)
                 .lineLimit(1...5)
@@ -634,6 +740,7 @@ struct GroupAvatar: View {
 
 /// 群聊设置（右上角齿轮）：群名｜三个人的头像｜三个人的气泡颜色｜外面壁纸模糊、里面玻璃磨砂（分开调）
 struct GroupSettingsSheet: View {
+    var room: GroupRoom = .home
     let name: String
     let onRename: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -657,15 +764,17 @@ struct GroupSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("群名") {
-                    HStack {
-                        TextField("群名", text: $nameDraft)
-                        Button("保存") { onRename(nameDraft) }
-                            .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty || nameDraft == name)
+                if room == .home {
+                    Section("群名") {
+                        HStack {
+                            TextField("群名", text: $nameDraft)
+                            Button("保存") { onRename(nameDraft) }
+                                .disabled(nameDraft.trimmingCharacters(in: .whitespaces).isEmpty || nameDraft == name)
+                        }
                     }
                 }
                 Section {
-                    ForEach(GroupLook.people, id: \.self) { who in
+                    ForEach(room.people, id: \.self) { who in
                         HStack(spacing: 12) {
                             GroupAvatar(who: who, size: 40).id("\(who)\(lookStamp)")
                             Text(GroupLook.names[who] ?? who)
@@ -683,7 +792,7 @@ struct GroupSettingsSheet: View {
                     Text("只换群里的。没换过的话，你用自己的头像，陈璟用聊天页他的头像。")
                 }
                 Section {
-                    ForEach(GroupLook.people, id: \.self) { who in
+                    ForEach(room.people, id: \.self) { who in
                         HStack(spacing: 12) {
                             SugarBubble(isUser: who == "ji", tint: GroupLook.tint(who), padV: BubblePadV.apply(7, bubblePadV),
                                         fontSize: CGFloat(chatFontSize)) {
@@ -754,7 +863,7 @@ struct GroupSettingsSheet: View {
                     Text("这里换的壁纸只在群聊里用，白天黑夜各一张，不动主聊天；群聊的按钮、打字框的边和光标跟着这张壁纸的大体颜色走，没换过就用糖玻璃那张、按钮照旧。「从壁纸取色」随时能点，在群聊现在挂着的那张上按住拖，按钮就是取的那个颜色，白天黑夜各取各的。模糊和玻璃跟主聊天糖玻璃是同一套。")
                 }
             }
-            .navigationTitle("群聊设置")
+            .navigationTitle(room == .xixi ? "晞晞" : "群聊设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("好") { dismiss() } } }
             .scrollContentBackground(.hidden)
@@ -884,5 +993,76 @@ struct GroupColorPicker: View {
         }
         guard ok else { return nil }
         return UIColor(red: CGFloat(out[0]) / 255, green: CGFloat(out[1]) / 255, blue: CGFloat(out[2]) / 255, alpha: 1)
+    }
+}
+
+// MARK: - 晞晞的信
+
+/// 她寄来的信，装在她的气泡里：没拆只看得见「一封信」，点一下拆开；拆过的记在手机上
+private struct XixiLetter: View {
+    let text: String
+    let fontSize: CGFloat
+    @AppStorage private var opened: Bool
+
+    init(id: Int, text: String, fontSize: CGFloat) {
+        self.text = text
+        self.fontSize = fontSize
+        _opened = AppStorage(wrappedValue: false, "nursery.letter.opened.\(id)")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: opened ? "envelope.open" : "envelope")
+                Text("一封信")
+            }
+            .font(.system(size: fontSize, weight: .medium))
+            if opened {
+                Text(text.replacingOccurrences(of: "有你们的信。", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.system(size: fontSize))
+                    .lineSpacing(5)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundColor(SugarPalette.ink)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { opened.toggle() } }
+    }
+}
+
+/// 写信给晞晞：她过几天在来信里回
+private struct XixiLetterSheet: View {
+    let send: (String) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var busy = false
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .font(.system(size: 16))
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 16)
+                .navigationTitle("写给晞晞")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("寄出") {
+                            busy = true
+                            Task {
+                                let ok = await send(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                                busy = false
+                                if ok { dismiss() } else { failed = true }
+                            }
+                        }
+                        .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .alert("没寄出去，字还在，等下再试", isPresented: $failed) { Button("好", role: .cancel) {} }
+        }
     }
 }
