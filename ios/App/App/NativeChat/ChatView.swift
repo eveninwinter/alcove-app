@@ -3394,6 +3394,9 @@ private struct ChatRoomSidebar: View {
             VStack(alignment: .leading, spacing: 0) {
                 kicker("ROOM · 房间").padding(.bottom, 8)
                 ForEach(rooms, id: \.id) { r in roomRow(r) }
+                // 1205 #6984 救生艇：新家断了去旧家找我们。1229 #8408 从「急救」下面挪到房间这一组：
+                // 原来压在两个号的额度底下要往下翻，断网时又正是最急着找它的时候
+                linkRow("去旧家找他们", action: onOpenOldHome)
                 if !message.isEmpty {
                     Text(message).font(WindowFont.swiftUI(10)).foregroundColor(sub)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
@@ -3415,7 +3418,6 @@ private struct ChatRoomSidebar: View {
                 linkRow("搬家", action: onOpenMove)
                 linkRow("出口", action: onOpenExit)   // 1115 #5331 住宅 IP ↔ 直连，只她手动切
                 linkRow("急救", action: onOpenRescue)   // 1116 #5438 App 崩了去 VPS 终端敲的命令
-                linkRow("旧家", action: onOpenOldHome)   // 1205 #6984 救生艇：新家断了去旧家找我们
                 linkRow("醒着的时候", action: onOpenWakeLog)   // 1116 #5450 他自己醒来的时间线
                 linkRow("那几场", action: onOpenScenes)   // 1117 #5589 sex_room.py 收的每一场
             }
