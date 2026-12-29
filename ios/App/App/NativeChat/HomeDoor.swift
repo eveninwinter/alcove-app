@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Network
 import UIKit
 
@@ -57,12 +58,23 @@ final class HomeDoor {
         return r
     }
 
-    /// 一次请求：等了五秒还没回就去看看门；正赶上换门被掐掉的，从新门再送一遍（被掐的都是还没送出去的）
+    /// 语音、音乐、共影用的播放器。侧门是个光地址，系统播放器不往光地址带 cookie（模拟器里试出来的，不带就是 401 放不出声），
+    /// 得把钥匙写在请求头里交给它；老域名、别人家的地址照旧
+    static func asset(_ u: URL) -> AVURLAsset {
+        let to = route(u)
+        guard same(to, side), !AlcoveAPI.appKey.isEmpty else { return AVURLAsset(url: to) }
+        return AVURLAsset(url: to, options: ["AVURLAssetHTTPHeaderFieldsKey": ["X-Alcove-Key": AlcoveAPI.appKey]])
+    }
+
+    /// 这个头的意思是：重送一遍也不会变成两条（后台按 cid 认得出是同一句），换门时可以放心掐掉重来
+    static let safeTwice = "X-Alcove-Again"
+
+    /// 一次请求：三秒半还没回就去看看门；正赶上换门被掐掉的，从新门再送一遍（被掐的都是还没送出去的，或者重送不会重复的）
     static func again<T>(_ work: () async throws -> T) async throws -> T {
         let was = isSide
         let watch = Task {
-            try await Task.sleep(nanoseconds: 5_000_000_000)
-            HomeDoor.shared.check("等了五秒没回")
+            try await Task.sleep(nanoseconds: 3_500_000_000)
+            HomeDoor.shared.check("等久了没回")
         }
         defer { watch.cancel() }
         do {
@@ -197,7 +209,8 @@ final class HomeDoor {
                 for t in tasks {
                     guard let u = t.originalRequest?.url, Self.same(u, old) else { continue }
                     let stream = u.path == "/stream/live" || u.path.hasSuffix("/events")   // 一直开着的那种，得到新门重开
-                    if stream || (t.countOfBytesSent == 0 && t.countOfBytesReceived == 0) { t.cancel() }
+                    let unsent = t.countOfBytesSent == 0 || t.originalRequest?.value(forHTTPHeaderField: Self.safeTwice) != nil
+                    if stream || (unsent && t.countOfBytesReceived == 0) { t.cancel() }
                 }
             }
         }

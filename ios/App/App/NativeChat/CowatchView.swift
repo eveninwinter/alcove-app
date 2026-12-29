@@ -764,7 +764,7 @@ final class CowatchDeck: ObservableObject {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        let asset = AVURLAsset(url: AlcoveAPI.fullURL("/api/cowatch/stream/\(item.id)"))
+        let asset = HomeDoor.asset(AlcoveAPI.fullURL("/api/cowatch/stream/\(item.id)"))
         player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
         if item.progress > 3 { seek(to: Double(item.progress)) }
         player.play()

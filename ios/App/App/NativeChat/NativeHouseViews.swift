@@ -3139,7 +3139,7 @@ final class MusicModel: ObservableObject {
         } catch {
             message = "音频通道没打开"
         }
-        let item = AVPlayerItem(url: url)
+        let item = AVPlayerItem(asset: HomeDoor.asset(url))
         item.preferredForwardBufferDuration = 2
         let nextPlayer = AVPlayer(playerItem: item)
         nextPlayer.automaticallyWaitsToMinimizeStalling = false
@@ -17368,7 +17368,7 @@ final class EarsPlayer: ObservableObject {
         }
         stop()
         episode = ep
-        let p = AVPlayer(url: AlcoveAPI.attachmentURL(ep.audioURL))
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: HomeDoor.asset(AlcoveAPI.attachmentURL(ep.audioURL))))
         player = p
         let saved = UserDefaults.standard.double(forKey: "earsPos.\(ep.id)")
         let start = (saved > 0 && saved < ep.duration - 3) ? saved : 0

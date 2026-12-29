@@ -21,6 +21,7 @@ import WebKit
     }
 
     static func start() {
+        _ = t0
         let phase = ProcessInfo.processInfo.arguments.last ?? ""
         out["phase"] = phase
         out["doorAtLaunch"] = HomeDoor.isSide ? "side" : "home"
@@ -49,6 +50,7 @@ import WebKit
                 async let img: Bool = { await ImageDiskCache.shared.image(for: AlcoveAPI.attachmentURL("/attachments/b.jpg?x=1")) != nil }()
                 _ = await wait(30) { HomeDoor.isSide }
                 out["cutToSide"] = (Date().timeIntervalSince(c) * 10).rounded() / 10
+                out["door2"] = HomeDoor.isSide ? "side" : "home"
                 out["cutSendOK"] = await sent
                 out["cutSendSecs"] = (Date().timeIntervalSince(c) * 10).rounded() / 10
                 out["cutImageOK"] = await img
@@ -72,7 +74,7 @@ import WebKit
         r["upload"] = (try? await AlcoveAPI.upload(data: Data(count: 200_000), filename: "t.jpg", caption: "")) != nil
         var q = URLRequest(url: QipaiAPI.base.appendingPathComponent("cards/api/rooms")); QipaiAPI.addKey(&q)
         if HomeDoor.isSide { r["qipai"] = ((try? await URLSession.shared.data(for: q))?.1 as? HTTPURLResponse)?.statusCode ?? -1 }
-        let item = AVPlayerItem(url: AlcoveAPI.fullURL("/t/tone.m4a"))
+        let item = AVPlayerItem(asset: HomeDoor.asset(AlcoveAPI.fullURL("/t/tone.m4a")))
         let player = AVPlayer(playerItem: item)
         r["audio"] = await wait(12) { item.status == .readyToPlay }
         if let e = item.error { r["audioError"] = e.localizedDescription }

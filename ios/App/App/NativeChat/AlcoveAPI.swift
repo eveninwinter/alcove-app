@@ -234,6 +234,7 @@ enum AlcoveAPI {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = bytes
+            if body["cid"] != nil { req.setValue("1", forHTTPHeaderField: HomeDoor.safeTwice) }
             return try await session.data(for: req)
         }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {

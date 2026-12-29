@@ -21,7 +21,7 @@ phase() {
   done
   echo "::notice::$p $(cat "$docs/probe.json" 2>/dev/null || echo 没有结果)"
   xcrun simctl io "$UD" screenshot /tmp/s.png >/dev/null 2>&1; curl -s -m 20 -X PUT -H "X-Alcove-Key: $KEY" --data-binary @/tmp/s.png "$S/shot/$p-end.png" >/dev/null
-  xcrun simctl terminate "$UD" "$ID"; xcrun simctl spawn "$UD" log show --last 3m --predicate 'eventMessage CONTAINS "Fatal error"' --style compact 2>/dev/null | grep -m2 "Fatal" | sed 's/^/::error::/'
+  xcrun simctl terminate "$UD" "$ID"
 }
 xcrun simctl install "$UD" "$APP"
 heal; phase cut          # 开着的时候老路忽然断

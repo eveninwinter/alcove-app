@@ -637,7 +637,7 @@ private final class FavAudio: ObservableObject {
         if playingID == id { stop(); return }
         stop()
         try? AVAudioSession.sharedInstance().setCategory(.playback)
-        let p = AVPlayer(url: url)
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: HomeDoor.asset(url)))
         player = p
         playingID = id
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
