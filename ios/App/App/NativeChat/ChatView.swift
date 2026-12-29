@@ -6977,7 +6977,7 @@ private struct PlainWebView: UIViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         let wv = WKWebView(frame: .zero, configuration: cfg)
-        wv.load(URLRequest(url: url))
+        wv.load(HomeDoor.request(url))
         return wv
     }
 

@@ -7,7 +7,8 @@ import ImageIO
 // Alcove 后端网络层。所有请求走 https://alcove.ob-memory.uk，
 // 鉴权由服务端代理层注入，客户端无需登录态。
 enum AlcoveAPI {
-    static let homeBase = URL(string: "https://alcove.ob-memory.uk")!
+    /// 1230 #8411 家有两扇门（老域名 / 直接进服务器），现在走哪扇问 HomeDoor
+    static var homeBase: URL { HomeDoor.now }
     /// 1113 #5118 搬家「试新家」：打开以后整个 App 连新机器的测试通道（划掉 App 重开生效，钥匙 cookie 跟着新地址装）
     static let newHomeBase = URL(string: "https://alcove-next.ob-memory.uk")!
     static let tryNewHomeKey = "alcoveTryNewHome"
@@ -188,7 +189,8 @@ enum AlcoveAPI {
     }
 
     static func fullURL(_ path: String) -> URL {
-        URL(string: path, relativeTo: base)!.absoluteURL
+        let u = URL(string: path, relativeTo: base)!.absoluteURL
+        return tryingNewHome ? u : HomeDoor.route(u)   // 存下来的整条网址可能是另一扇门的
     }
 
     /// 1128 #6356 他 Read 过的服务器上的图（后台 /files/image 压成 JPEG 给）
@@ -218,7 +220,7 @@ enum AlcoveAPI {
     static func stickerURL(_ raw: String) -> URL { fullURL(raw) }
 
     private static func getJSON(_ path: String) async throws -> [String: Any] {
-        let (data, _) = try await session.data(from: fullURL(path))
+        let (data, _) = try await HomeDoor.again { try await session.data(from: fullURL(path)) }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw URLError(.cannotParseResponse)
         }
@@ -226,11 +228,14 @@ enum AlcoveAPI {
     }
 
     private static func postJSON(_ path: String, body: [String: Any]) async throws -> [String: Any] {
-        var req = URLRequest(url: fullURL(path))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, _) = try await session.data(for: req)
+        let bytes = try JSONSerialization.data(withJSONObject: body)
+        let (data, _) = try await HomeDoor.again {
+            var req = URLRequest(url: fullURL(path))
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = bytes
+            return try await session.data(for: req)
+        }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw URLError(.cannotParseResponse)
         }
@@ -752,7 +757,11 @@ enum AlcoveAPI {
         req.httpMethod = "POST"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 120
-        let (respData, _) = try await session.upload(for: req, from: data)
+        let (respData, _) = try await HomeDoor.again {
+            var r = req
+            r.url = req.url.map(HomeDoor.route)
+            return try await session.upload(for: r, from: data)
+        }
         let obj = try JSONSerialization.jsonObject(with: respData) as? [String: Any]
         return (obj?["record"] as? [String: Any]).flatMap(ChatMessage.init(json:))
     }
@@ -769,7 +778,11 @@ enum AlcoveAPI {
         req.httpMethod = "POST"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 120
-        let (responseData, _) = try await session.upload(for: req, from: data)
+        let (responseData, _) = try await HomeDoor.again {
+            var r = req
+            r.url = req.url.map(HomeDoor.route)
+            return try await session.upload(for: r, from: data)
+        }
         let obj = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
         return obj?["record"] as? [String: Any]
     }

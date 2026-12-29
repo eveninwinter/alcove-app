@@ -8157,7 +8157,7 @@ private struct FixedWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.navigationDelegate = context.coordinator
-        view.load(URLRequest(url: url))
+        view.load(HomeDoor.request(url))
         return view
     }
 
@@ -17814,7 +17814,7 @@ struct FarmWebView: UIViewRepresentable {
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        web.load(URLRequest(url: AlcoveAPI.base.appendingPathComponent("farm/")))
+        web.load(HomeDoor.request(AlcoveAPI.base.appendingPathComponent("farm/")))
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
@@ -17867,7 +17867,7 @@ struct XmasWebView: UIViewRepresentable {
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        web.load(URLRequest(url: AlcoveAPI.base.appendingPathComponent("xmas/")))
+        web.load(HomeDoor.request(AlcoveAPI.base.appendingPathComponent("xmas/")))
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
@@ -17925,7 +17925,7 @@ struct IslandPhoneSheet: UIViewRepresentable {
         web.scrollView.bounces = false
         var c = URLComponents(url: AlcoveAPI.base.appendingPathComponent("farm/phone.html"), resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "session", value: session)]
-        if let u = c?.url { web.load(URLRequest(url: u)) }
+        if let u = c?.url { web.load(HomeDoor.request(u)) }
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}

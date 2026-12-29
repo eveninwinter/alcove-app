@@ -277,6 +277,7 @@ final class QipaiTableStore<GameV: Decodable & QipaiGameView>: ObservableObject 
         if let token { comps.queryItems = [URLQueryItem(name: "token", value: token)] }
         var req = URLRequest(url: comps.url!)
         req.timeoutInterval = 3600
+        QipaiAPI.addKey(&req)
         do {
             let (bytes, resp) = try await URLSession.shared.bytes(for: req)
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }

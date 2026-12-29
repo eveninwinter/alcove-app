@@ -244,6 +244,7 @@ final class NetWatch: ObservableObject {
     /// 卡一下不算断网：系统说没网就当场算；别的（超时、连不上）连着两回才算
     func noteFailure(_ e: Error) {
         guard Self.isNetError(e) else { return }
+        HomeDoor.shared.check("请求没通")   // 1230 说不定是这扇门不通，换另一扇试试
         if (e as? URLError)?.code == .notConnectedToInternet || (e as? URLError)?.code == .dataNotAllowed { markOffline(); return }
         fails += 1
         if fails >= 2 { markOffline() }

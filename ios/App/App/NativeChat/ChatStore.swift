@@ -287,6 +287,16 @@ final class ChatStore: ObservableObject {
             self.optimisticTyping()
         }
         NetWatch.shared.touch()
+        // 1230 换了门：实时那条线、攒着没发的、记录，马上从新门走，不等下一轮
+        NotificationCenter.default.addObserver(forName: HomeDoor.switched, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.pollTask != nil else { return }
+                self.liveTask?.cancel()
+                self.liveTask = Task { [weak self] in await self?.consumeLiveStream() }
+                if self.everLoaded { await self.pollOnce() } else { await self.initialLoad() }
+                await NetWatch.shared.confirmBack()
+            }
+        }
         pollTask = Task { [weak self] in
             await self?.refreshHerAsleep()
             AppDiag.mark("herAsleep:done")

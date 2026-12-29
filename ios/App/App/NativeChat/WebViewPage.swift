@@ -35,7 +35,7 @@ final class WebHouse: NSObject, WKNavigationDelegate {
             if let ua = ua as? String {
                 self?.webView.customUserAgent = ua + " AlcoveApp"
             }
-            self?.webView.load(URLRequest(url: AlcoveAPI.base))
+            self?.webView.load(HomeDoor.request(AlcoveAPI.base))
         }
     }
 
@@ -130,9 +130,9 @@ final class WebHouse: NSObject, WKNavigationDelegate {
     }
 
     func reloadIfNeeded() {
-        if webView.url == nil || !loaded {
+        if webView.url == nil || !loaded || webView.url?.host != AlcoveAPI.base.host {   // 1230 换过门就从新门重开
             loaded = false
-            webView.load(URLRequest(url: AlcoveAPI.base))
+            webView.load(HomeDoor.request(AlcoveAPI.base))
         }
     }
 }
