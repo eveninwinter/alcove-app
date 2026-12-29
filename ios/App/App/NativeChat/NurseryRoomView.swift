@@ -250,12 +250,12 @@ struct NurseryRoomView: View {
                 Text("小家伙还没出生")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .foregroundColor(NurseryInk.ink)
-                Text("接生那一刻他就开始长大了\n名字可以现在取，也可以以后慢慢想")
+                Text("接生那一刻她就开始长大了\n名字可以现在取，也可以以后慢慢想")
                     .font(.system(size: 12.5, design: .rounded))
                     .foregroundColor(NurseryInk.dim)
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
-                TextField("给他起个名字（可以先空着）", text: $babyName)
+                TextField("给她起个名字（可以先空着）", text: $babyName)
                     .font(.system(size: 15, design: .rounded))
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 12)
@@ -297,18 +297,19 @@ struct NurseryRoomView: View {
                     .padding(.horizontal, 9).padding(.vertical, 4)
                     .background(NurseryInk.mamaBubble, in: Capsule())
                 Spacer()
-                if let papa = s.bonds["papa"]?["attachment"], let mama = s.bonds["mama"]?["attachment"] {
+                if s.stage != "adult", let papa = s.bonds["papa"]?["attachment"], let mama = s.bonds["mama"]?["attachment"] {
                     Text("👨🏻 \(papa) · 👩🏻 \(mama)")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundColor(NurseryInk.dim)
                 }
             }
-            HStack(spacing: 10) {
+            // 1229 她长大搬出去了，喂养那几根条不再有意义（健康、饱饱都会是 0）
+            if s.stage != "adult" { HStack(spacing: 10) {
                 meter("心情", s.state["mood"])
                 meter("健康", s.state["health"])
                 meter("亲密", s.state["intimacy"])
                 meter("饱饱", s.state["nutrition"])
-            }
+            } }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .modifier(SoftCard(fill: Color.white.opacity(0.92), radius: 22))
@@ -340,7 +341,7 @@ struct NurseryRoomView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     if store.items.isEmpty {
-                        Text("跟他说说话吧，他听得进去的 ☁️")
+                        Text("跟她说说话吧，她听得见 ☁️")
                             .font(.system(size: 12.5, design: .rounded))
                             .foregroundColor(NurseryInk.dim)
                             .padding(.top, 40)
@@ -377,6 +378,11 @@ struct NurseryRoomView: View {
                                 in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .shadow(color: NurseryInk.shadow, radius: 5, y: 2)
             }
+        case "child" where item.kind == "event:nursery.letter":   // 1229 没拆的信先是一只信封，点了才开
+            HStack {
+                LetterEnvelope(item: item)
+                Spacer(minLength: 60)
+            }
         case "child":
             HStack(alignment: .bottom, spacing: 7) {
                 Text(item.kind.hasPrefix("event:") ? "😢" : "🐣")
@@ -386,6 +392,20 @@ struct NurseryRoomView: View {
                     .foregroundColor(NurseryInk.ink)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(item.kind.hasPrefix("event:") ? NurseryInk.mint : NurseryInk.childBubble,
+                                in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .shadow(color: NurseryInk.shadow, radius: 5, y: 2)
+                Spacer(minLength: 60)
+            }
+        case "papa" where item.kind == "say":   // 1229 爸爸也从这扇门说话，正经一只气泡
+            HStack(alignment: .bottom, spacing: 7) {
+                Text("爸爸")
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundColor(NurseryInk.dim)
+                Text(item.text)
+                    .font(.system(size: 14.5, design: .rounded))
+                    .foregroundColor(NurseryInk.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(NurseryInk.lilac,
                                 in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .shadow(color: NurseryInk.shadow, radius: 5, y: 2)
                 Spacer(minLength: 60)
@@ -427,7 +447,7 @@ struct NurseryRoomView: View {
             }
             .padding(.horizontal, 16)
             HStack(spacing: 8) {
-                TextField("说给他听（他会学的）", text: $draft, axis: .vertical)
+                TextField("说给她听", text: $draft, axis: .vertical)
                     .font(.system(size: 15, design: .rounded))
                     .lineLimit(1...4)
                     .focused($inputFocused)
@@ -466,6 +486,53 @@ struct NurseryRoomView: View {
                 .padding(.horizontal, 13).padding(.vertical, 8)
                 .background(Color.white.opacity(0.92), in: Capsule())
                 .shadow(color: NurseryInk.shadow, radius: 5, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 没拆的信
+
+/// 她寄回来的信：没拆是一只封着的信封，只写哪天到的；点一下拆开，拆过的记在手机上
+private struct LetterEnvelope: View {
+    let item: NurseryFeedItem
+    @AppStorage private var opened: Bool
+
+    init(item: NurseryFeedItem) {
+        self.item = item
+        _opened = AppStorage(wrappedValue: false, "nursery.letter.opened.\(item.id)")
+    }
+
+    private var day: String {
+        let parts = item.ts.prefix(10).split(separator: "-").compactMap { Int($0) }
+        return parts.count == 3 ? "\(parts[1])月\(parts[2])日" : ""
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.3)) { opened.toggle() }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: opened ? "envelope.open" : "envelope")
+                        .font(.system(size: 14, weight: .medium))
+                    Text("\(day)到的信")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                }
+                .foregroundColor(NurseryInk.roseDeep)
+                if opened {
+                    Text(item.text.replacingOccurrences(of: "有你们的信。", with: "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(.system(size: 14.5, design: .rounded))
+                        .foregroundColor(NurseryInk.ink)
+                        .multilineTextAlignment(.leading)
+                        .lineSpacing(4)
+                }
+            }
+            .padding(.horizontal, 15).padding(.vertical, 11)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: NurseryInk.shadow, radius: 5, y: 2)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
