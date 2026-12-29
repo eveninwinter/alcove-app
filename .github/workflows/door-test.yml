@@ -1,0 +1,53 @@
+name: Door test
+on:
+  push:
+    branches: [door-test]
+concurrency:
+  group: door-test
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Address only
+        env:
+          ALCOVE_LOC_TOKEN: ${{ secrets.ALCOVE_LOC_TOKEN }}
+        run: python3 scripts/side-door/inject.py show
+      - name: Point the test build at the fake backend
+        run: |
+          set -euo pipefail
+          K=$(cat scripts/door-test/key)
+          for p in ios/App/App/Info.plist ios/App/CapabilityExtensions/Broadcast/Info.plist ios/App/CapabilityExtensions/Widget/Info.plist; do
+            plutil -replace AlcoveLocToken -string "$K" $p
+            plutil -replace AlcoveHomeDoor -string "https://$SIDE_IP:8444" $p
+            plutil -replace AlcoveSideDoor -string "https://$SIDE_IP:8445" $p
+          done
+          cat scripts/door-test/Probe.swift >> ios/App/App/NativeChat/HomeDoor.swift
+          sed -i '' 's/HomeDoor.shared.start()  .*/HomeDoor.shared.start(); MainActor.assumeIsolated { DoorProbe.start() }/' ios/App/App/AppDelegate.swift
+          sed -i '' 's/showSplash = true/showSplash = false/' ios/App/App/NativeChat/RootView.swift
+          grep -c DoorProbe ios/App/App/AppDelegate.swift
+      - working-directory: ios/App
+        run: pod install
+      - name: Build for simulator
+        working-directory: ios/App
+        run: |
+          set +e
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1
+          st=$?
+          [ $st -ne 0 ] && grep -E 'error:' /tmp/b.log | sort -u | tail -9 | while IFS= read -r l; do echo "::error::$l"; done
+          exit $st
+      - name: Run
+        run: |
+          APP=$(find /tmp/dd/Build/Products -maxdepth 2 -name App.app | head -1)
+          codesign --force --deep --sign - "$APP" 2>&1 | tail -1
+          bash scripts/door-test/run.sh "$APP"
