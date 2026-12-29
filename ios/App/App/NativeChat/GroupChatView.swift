@@ -564,7 +564,7 @@ struct GroupChatView: View {
         Text(r.text)
             .font(.system(size: 11.5))
             .foregroundColor(TreehouseInk.ink.opacity(0.62))
-            .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
+            .modifier(TreehouseHaloGlow(wide: false, night: TreehouseInk.night))
             .multilineTextAlignment(.center)
             .lineSpacing(3)
             .frame(maxWidth: .infinity)
@@ -601,8 +601,7 @@ struct GroupChatView: View {
                     .font(SugarStampFont.font)
                     .tracking(0.2)
                     .foregroundColor(TreehouseInk.ink.opacity(0.72))
-                    .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
-                    .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
+                    .modifier(TreehouseHaloGlow(night: TreehouseInk.night))
                     .fixedSize()
                     .padding(.bottom, 4)
             }

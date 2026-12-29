@@ -6621,8 +6621,7 @@ struct MessageRow: View {
                 .font(theme.isSugar ? SugarStampFont.font : .custom("CormorantGaramond-Medium", size: 14))
                 .tracking(theme.isSugar ? 0.2 : 0.4)
                 .foregroundColor(TreehouseInk.ink.opacity(theme.isSugar ? 0.72 : 0.78))
-                .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
-                .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
+                .modifier(TreehouseHaloGlow(night: TreehouseInk.night))
                 .fixedSize()
         }
     }
@@ -6636,7 +6635,7 @@ struct MessageRow: View {
             .scaledToFit()
             .frame(width: 21, height: 21)
             .foregroundColor(TreehouseInk.ink.opacity(0.78))
-            .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
+            .modifier(TreehouseHaloGlow(wide: false, night: TreehouseInk.night))
             .allowsHitTesting(false)
     }
 
@@ -6658,8 +6657,7 @@ struct MessageRow: View {
             .foregroundColor(TreehouseInk.ink.opacity(theme.isSugar ? 0.72 : 0.78))
             // 1129 #6466 她：「英文和数字不在同一水平线」——同一种字基线本来齐，小写字母矮看着沉，糖玻璃下英文提 1
             .offset(y: theme.isSugar ? -1 : 0)
-            .shadow(color: TreehouseInk.fog.opacity(0.9), radius: 2)
-            .shadow(color: TreehouseInk.fog.opacity(0.7), radius: 5)
+            .modifier(TreehouseHaloGlow(night: TreehouseInk.night))
             .fixedSize()
     }
 

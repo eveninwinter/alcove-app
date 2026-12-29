@@ -559,8 +559,7 @@ struct RootView: View {
                 .animation(.easeInOut(duration: 0.2), value: listenMusic.nowPlaying != nil)
             }
             .foregroundColor(ink)
-            .shadow(color: TreehouseInk.fog, radius: 2)
-            .shadow(color: TreehouseInk.fog, radius: 5)
+            .modifier(TreehouseTopGlow(night: TreehouseInk.night))
             .padding(.leading, 8).padding(.trailing, 11)   // 菜单框右边多的 6 算进去，线离屏幕右边 17
             TreehouseContextLine(room: chatRoom)
                 .padding(.horizontal, 16)
@@ -1040,7 +1039,8 @@ struct TreehouseTopWall: View {
 
 /// 壁纸最顶上那一截（屏幕上 0…depth 那段，按 scaledToFill 对齐）的平均色；一张图只算一次
 enum TreehouseTopTint {
-    private static var cache: [ObjectIdentifier: Color] = [:]
+    // 1229：原来按图的内存地址记，旧图扔掉后新图可能占同一个地址，拿到旧颜色；改成跟着图走，图没了就没了
+    private static let cache = NSMapTable<UIImage, UIColor>.weakToStrongObjects()
 
     static func color(for d: ChatWallpaperDescriptor, screen: CGSize, depth: CGFloat) -> Color? {
         switch d.source {
@@ -1052,8 +1052,7 @@ enum TreehouseTopTint {
     }
 
     private static func average(_ image: UIImage, screen: CGSize, depth: CGFloat) -> Color? {
-        let key = ObjectIdentifier(image)
-        if let c = cache[key] { return c }
+        if let c = cache.object(forKey: image) { return Color(uiColor: c) }
         guard let cg = image.cgImage, screen.width > 0, screen.height > 0 else { return nil }
         let iw = CGFloat(cg.width), ih = CGFloat(cg.height)
         let k = max(screen.width / iw, screen.height / ih)              // scaledToFill 的放大倍数
@@ -1067,9 +1066,100 @@ enum TreehouseTopTint {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.interpolationQuality = .medium
         ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        let c = Color(red: Double(px[0]) / 255, green: Double(px[1]) / 255, blue: Double(px[2]) / 255)
-        cache[key] = c
+        let c = UIColor(red: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
+        cache.setObject(c, forKey: image)
+        return Color(uiColor: c)
+    }
+}
+
+/// 1229 #8407 她：换彩色壁纸后顶栏图标、名字、时间那行外面都露一圈白光——原来垫的是写死的 TreehouseInk.fog（原壁纸的灰白）。
+/// 改成从壁纸上取色，跟底融在一起；自带的壁纸照旧用 fog，看着不变。
+/// 壁纸跟墨色分不开（白天配很深的图、黑夜配很亮的图）时退回 fog，不然字看不清
+@MainActor
+enum TreehouseHalo {
+    struct Tone { let color: Color; let strength: Double }
+    private final class Box { let r, g, b, spread: Double; init(_ r: Double, _ g: Double, _ b: Double, _ s: Double) { self.r = r; self.g = g; self.b = b; spread = s } }
+    // 按图弱引用存：图扔了这条自己就没，不会把旧图的颜色错给新图
+    private static let cache = NSMapTable<UIImage, Box>.weakToStrongObjects()
+
+    /// 聊天里的小字：取整屏壁纸的平均色；壁纸越花，光越淡，免得又露出一圈
+    static func tone(_ d: ChatWallpaperDescriptor, night: Bool) -> Tone {
+        let plain = Tone(color: TreehouseInk.fog, strength: 1)
+        guard case .image(let image) = d.source, let m = measure(image), readable(m.r, m.g, m.b, night) else { return plain }
+        return Tone(color: Color(red: m.r, green: m.g, blue: m.b), strength: max(0.35, 1 - m.spread * 4))
+    }
+
+    /// 顶栏：直接用顶栏底下铺的那个颜色（TreehouseTopWall 同一份），光就看不见了
+    static func top(_ d: ChatWallpaperDescriptor, night: Bool) -> Color {
+        guard case .image = d.source,
+              let c = TreehouseTopTint.color(for: d, screen: UIScreen.main.bounds.size, depth: 150) else { return TreehouseInk.fog }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a),
+              readable(Double(r), Double(g), Double(b), night) else { return TreehouseInk.fog }
         return c
+    }
+
+    private static func luma(_ r: Double, _ g: Double, _ b: Double) -> Double { 0.299 * r + 0.587 * g + 0.114 * b }
+    private static func readable(_ r: Double, _ g: Double, _ b: Double, _ night: Bool) -> Bool {
+        night ? luma(r, g, b) < 0.55 : luma(r, g, b) > 0.42
+    }
+
+    private static func measure(_ image: UIImage) -> Box? {
+        if let hit = cache.object(forKey: image) { return hit }
+        let screen = UIScreen.main.bounds.size
+        guard let cg = image.cgImage, screen.width > 0, screen.height > 0 else { return nil }
+        let iw = CGFloat(cg.width), ih = CGFloat(cg.height)
+        let k = max(screen.width / iw, screen.height / ih)              // 跟聊天页铺壁纸一样 scaledToFill
+        let rect = CGRect(x: (iw - screen.width / k) / 2, y: (ih - screen.height / k) / 2,
+                          width: screen.width / k, height: screen.height / k).integral
+        let w = 8, h = 16
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let crop = cg.cropping(to: rect) else { return nil }
+        let drawn: Bool = px.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var r = 0.0, g = 0.0, b = 0.0, l = 0.0, l2 = 0.0
+        for i in 0..<(w * h) {
+            let pr = Double(px[i * 4]) / 255, pg = Double(px[i * 4 + 1]) / 255, pb = Double(px[i * 4 + 2]) / 255
+            let y = luma(pr, pg, pb)
+            r += pr; g += pg; b += pb; l += y; l2 += y * y
+        }
+        let n = Double(w * h)
+        let out = Box(r / n, g / n, b / n, max(0, l2 / n - (l / n) * (l / n)).squareRoot())
+        cache.setObject(out, forKey: image)
+        return out
+    }
+}
+
+/// 压在壁纸上的小字外面那圈光（时间、trace · mind、蝴蝶、群聊的时间）。night 由外面传进来，切日夜时才会跟着重画
+struct TreehouseHaloGlow: ViewModifier {
+    var wide = true
+    var night: Bool = TreehouseInk.night
+    @Environment(\.chatWallpaperDescriptor) private var descriptor
+    func body(content: Content) -> some View {
+        let t = TreehouseHalo.tone(descriptor, night: night)
+        content
+            .shadow(color: t.color.opacity(0.9 * t.strength), radius: 2)
+            .shadow(color: t.color.opacity(wide ? 0.7 * t.strength : 0), radius: 5)
+    }
+}
+
+/// 顶栏图标、名字、头像外面那圈光
+private struct TreehouseTopGlow: ViewModifier {
+    let night: Bool
+    @ObservedObject private var wall = ChatWallpaperStore.shared
+    init(night: Bool) { self.night = night }
+    func body(content: Content) -> some View {
+        let c = TreehouseHalo.top(wall.descriptor, night: night)
+        content
+            .shadow(color: c, radius: 2)
+            .shadow(color: c, radius: 5)
     }
 }
 
