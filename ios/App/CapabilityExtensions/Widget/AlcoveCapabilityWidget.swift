@@ -25,19 +25,25 @@ private struct LabEntry: TimelineEntry {
 /// 放在 /api/attachments/widget-bg-medium.jpg（深色模式 widget-bg-medium-dark.jpg），小组件刷新时取回来当底。
 /// 换壁纸 / 挪位置只要重新裁一张，不用重装。
 private enum WidgetWall {
-    static let base = "https://alcove.ob-memory.uk/api/attachments/"
+    /// 1230 老域名不通就直接进服务器；那扇门要钥匙（打包时写进这个扩展的 Info.plist）
+    static let doors = ["https://alcove.ob-memory.uk", Bundle.main.object(forInfoDictionaryKey: "AlcoveSideDoor") as? String ?? ""]
+        .filter { $0.hasPrefix("https://") }.map { $0 + "/api/attachments/" }
 
     static func fetch(_ name: String) async -> UIImage? {
         // 1127 #6240 她换了壁纸、删了重加小组件还是旧底：同名图被 Cloudflare 缓存了 30 天。
         // 网址后面带上「第几个钟头」，每个钟头都是新网址，缓存拦不住；服务器那边也改成 widget-bg 不让缓存
         let hour = Int(Date().timeIntervalSince1970 / 3600)
-        guard let url = URL(string: base + name + "?t=\(hour)") else { return nil }
-        var req = URLRequest(url: url)
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        req.timeoutInterval = 10
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return UIImage(data: data)
+        let key = Bundle.main.object(forInfoDictionaryKey: "AlcoveLocToken") as? String ?? ""
+        for door in doors {
+            guard let url = URL(string: door + name + "?t=\(hour)") else { continue }
+            var req = URLRequest(url: url)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.timeoutInterval = 6
+            req.setValue(key, forHTTPHeaderField: "X-Alcove-Key")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req) else { continue }   // 连不上才试下一扇
+            return (resp as? HTTPURLResponse)?.statusCode == 200 ? UIImage(data: data) : nil
+        }
+        return nil
     }
 
     /// 底图整体是亮的还是暗的：缩成 1×1 看平均亮度

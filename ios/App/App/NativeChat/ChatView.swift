@@ -6977,7 +6977,7 @@ private struct PlainWebView: UIViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         let wv = WKWebView(frame: .zero, configuration: cfg)
-        wv.load(URLRequest(url: url))
+        wv.load(HomeDoor.request(url))
         return wv
     }
 
@@ -9983,7 +9983,7 @@ final class VoicePlayer: ObservableObject {
     private func start(_ url: URL, at: Double = 0) {
         teardown()
         activateSession()
-        let p = AVPlayer(url: url)
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: HomeDoor.asset(url)))
         player = p
         currentURL = url
         elapsed = 0
@@ -10262,7 +10262,7 @@ struct AudioBubble: View {
     }
 
     private func loadDuration() async {
-        let asset = AVURLAsset(url: url)
+        let asset = HomeDoor.asset(url)
         if let d = try? await asset.load(.duration) {
             let secs = CMTimeGetSeconds(d)
             if secs.isFinite && secs > 0 { duration = secs }

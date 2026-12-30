@@ -7,7 +7,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var uploadInFlight = false
     private var uploaded = false
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private let captureURL = URL(string: "https://alcove.ob-memory.uk/api/screen-share/capture")!
+    /// 1230 两扇门轮着试：老域名不通就直接进服务器（扩展是单独的进程，问不到 App 的 HomeDoor）
+    private let doors = ["https://alcove.ob-memory.uk", Bundle.main.object(forInfoDictionaryKey: "AlcoveSideDoor") as? String ?? ""]
+        .filter { $0.hasPrefix("https://") }
+    private var door = 0
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         uploadInFlight = false
@@ -30,17 +33,19 @@ final class SampleHandler: RPBroadcastSampleHandler {
             uploadInFlight = false
             return
         }
-        var request = URLRequest(url: captureURL)
+        var request = URLRequest(url: URL(string: doors[door] + "/api/screen-share/capture")!)
         request.httpMethod = "POST"
         request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
         request.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         request.httpBody = jpeg
-        request.timeoutInterval = 30
+        request.timeoutInterval = door == 0 ? 8 : 30
         URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
             guard let self else { return }
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             if (200..<300).contains(code) {
                 self.uploaded = true
+            } else if code == 0 {
+                self.door = (self.door + 1) % self.doors.count   // 连不上：下一帧走另一扇
             }
             self.uploadInFlight = false
         }.resume()

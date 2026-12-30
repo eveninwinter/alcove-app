@@ -4,7 +4,11 @@ import Foundation
 // 登录 cookie 由 URLSession 自动存取（90 天），401/403 时自动补一次登录再重试。
 
 enum QipaiAPI {
-    static let base = URL(string: "https://qipai.ob-memory.uk")!
+    /// 1230 走侧门的时候牌桌也从侧门进（前门 serve.py 的 /cards /daifugo /monopoly），要带 App 那把钥匙
+    static var base: URL { HomeDoor.isSide ? HomeDoor.side : URL(string: "https://qipai.ob-memory.uk")! }
+    static func addKey(_ req: inout URLRequest) {
+        if HomeDoor.isSide { req.setValue(AlcoveAPI.appKey, forHTTPHeaderField: "X-Alcove-Key") }
+    }
     // 家用服务的门锁（/etc/bisca.env 里那把）。她不用记，app 替她开门。
     private static let password = "MoonDen-6qV9-fK2x-N8pR"
 
@@ -211,6 +215,7 @@ enum QipaiAPI {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 15
+        addKey(&req)
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)

@@ -467,7 +467,7 @@ struct KitchenWebView: UIViewRepresentable {
     }
     private func load(_ web: WKWebView, _ c: Coordinator) {
         c.loaded = path
-        web.load(URLRequest(url: AlcoveAPI.fullURL(path)))
+        web.load(HomeDoor.request(AlcoveAPI.fullURL(path)))
     }
 }
 

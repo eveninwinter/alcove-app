@@ -19,7 +19,12 @@ enum NativeHouseAPI {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await AlcoveAPI.session.data(for: request)
+        let ready = request
+        let (data, response) = try await HomeDoor.again {
+            var r = ready
+            r.url = AlcoveAPI.fullURL(path)
+            return try await AlcoveAPI.session.data(for: r)
+        }
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw URLError(.badServerResponse)
         }
@@ -51,7 +56,12 @@ enum NativeHouseAPI {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, _) = try await AlcoveAPI.session.data(for: request)
+        let ready = request
+        let (data, _) = try await HomeDoor.again {
+            var r = ready
+            r.url = AlcoveAPI.fullURL(path)
+            return try await AlcoveAPI.session.data(for: r)
+        }
         guard let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw URLError(.cannotParseResponse)
         }

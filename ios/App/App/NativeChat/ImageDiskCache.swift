@@ -40,7 +40,7 @@ final class ImageDiskCache {
     }
 
     private func memStore(_ img: UIImage, for url: URL) {
-        mem.setObject(img, forKey: url as NSURL, cost: Self.cost(of: img))
+        mem.setObject(img, forKey: HomeDoor.canon(url) as NSURL, cost: Self.cost(of: img))
     }
 
     // MARK: - 读
@@ -51,7 +51,7 @@ final class ImageDiskCache {
     static func isPinned(_ url: URL) -> Bool { isAlbum(url) || isSticker(url) }
 
     func fileURL(for url: URL) -> URL {
-        let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
+        let digest = SHA256.hash(data: Data(HomeDoor.canon(url).absoluteString.utf8))   // 1230 走哪扇门都认同一份
         let name = digest.map { String(format: "%02x", $0) }.joined()
         return (Self.isPinned(url) ? albumDir : dir).appendingPathComponent(name + ".img")
     }
@@ -59,7 +59,7 @@ final class ImageDiskCache {
     /// 只查内存、绝不碰磁盘——View 的 init（跑在主线程）只准用这个。
     /// 0828 体检抓的卡顿源：原来这里顺手读盘+解码，滚动列表每行首现都在主线程干重活。
     func memCached(_ url: URL) -> UIImage? {
-        mem.object(forKey: url as NSURL)
+        mem.object(forKey: HomeDoor.canon(url) as NSURL)
     }
 
     /// 磁盘命中：读盘 + 解码 + 预解码位图。只在后台任务里调。
@@ -88,7 +88,7 @@ final class ImageDiskCache {
                 lock.lock(); inflight[url] = nil; lock.unlock()
             }
             if let disk = diskLoad(url) { return disk }
-            guard let (data, resp) = try? await URLSession.shared.data(from: url),
+            guard let (data, resp) = try? await HomeDoor.again({ try await URLSession.shared.data(for: HomeDoor.request(url)) }),
                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let img = UIImage(data: data) else { return nil }
             try? data.write(to: fileURL(for: url), options: .atomic)

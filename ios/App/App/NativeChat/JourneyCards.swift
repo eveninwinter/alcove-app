@@ -590,7 +590,7 @@ final class JourneyMusic: ObservableObject {
         duration = audio.dur                    // 加载完之前先用数据里的时长占位
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try? AVAudioSession.sharedInstance().setActive(true)
-        let player = AVPlayer(url: url)
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: HomeDoor.asset(url)))
         player.volume = 1
         self.player = player
         observer = player.addPeriodicTimeObserver(

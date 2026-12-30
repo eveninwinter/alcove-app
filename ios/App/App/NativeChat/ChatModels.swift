@@ -610,7 +610,7 @@ struct PlayPageCard: Decodable, Equatable {
 
     var url: URL? {
         if page.hasPrefix("http") { return URL(string: page) }
-        return URL(string: "https://alcove.ob-memory.uk/" + page)
+        return AlcoveAPI.fullURL("/" + page)
     }
 }
 

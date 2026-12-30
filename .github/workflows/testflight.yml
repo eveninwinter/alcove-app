@@ -42,8 +42,7 @@ jobs:
         env:
           ALCOVE_LOC_TOKEN: ${{ secrets.ALCOVE_LOC_TOKEN }}
         run: |
-          plutil -replace AlcoveLocToken -string "${ALCOVE_LOC_TOKEN}" ios/App/App/Info.plist
-          plutil -replace AlcoveLocToken -string "${ALCOVE_LOC_TOKEN}" ios/App/CapabilityExtensions/Broadcast/Info.plist
+          python3 scripts/side-door/inject.py   # 钥匙 + 侧门地址，写进三个 Info.plist
 
       - name: No export-compliance prompt
         # 只用 HTTPS，不算出口加密，免得每个包在 TestFlight 里卡一个问卷
