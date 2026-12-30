@@ -118,6 +118,7 @@
 		AB1008000000000000000511 /* LocationCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1008000000000000000522 /* LocationCards.swift */; };
 		AB1206000000000000007027 /* Footprints.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1206000000000000007028 /* Footprints.swift */; };
 		AB1230000000000000008417 /* HomeDoor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1230000000000000008418 /* HomeDoor.swift */; };
+		AB1230000000000000008447 /* FileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1230000000000000008448 /* FileTransfer.swift */; };
 		AB1003000000000000000511 /* PupilNavView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1003000000000000000522 /* PupilNavView.swift */; };
 		AB0911000000000000000311 /* AlbumCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0911000000000000000322 /* AlbumCards.swift */; };
 /* End PBXBuildFile section */
@@ -257,6 +258,7 @@
 		AB1008000000000000000522 /* LocationCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationCards.swift; sourceTree = "<group>"; };
 		AB1206000000000000007028 /* Footprints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Footprints.swift; sourceTree = "<group>"; };
 		AB1230000000000000008418 /* HomeDoor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeDoor.swift; sourceTree = "<group>"; };
+		AB1230000000000000008448 /* FileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransfer.swift; sourceTree = "<group>"; };
 		AB1003000000000000000522 /* PupilNavView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PupilNavView.swift; sourceTree = "<group>"; };
 		AB0911000000000000000322 /* AlbumCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumCards.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -395,6 +397,7 @@
 				AB1008000000000000000522 /* LocationCards.swift */,
 				AB1206000000000000007028 /* Footprints.swift */,
 				AB1230000000000000008418 /* HomeDoor.swift */,
+				AB1230000000000000008448 /* FileTransfer.swift */,
 				AB1003000000000000000522 /* PupilNavView.swift */,
 				AB0911000000000000000122 /* AlbumModels.swift */,
 				9A11C0DE000C4F8CA3D60B22 /* QipaiDaifugoTableView.swift */,
@@ -652,6 +655,7 @@
 				AB1008000000000000000511 /* LocationCards.swift in Sources */,
 				AB1206000000000000007027 /* Footprints.swift in Sources */,
 				AB1230000000000000008417 /* HomeDoor.swift in Sources */,
+				AB1230000000000000008447 /* FileTransfer.swift in Sources */,
 				AB1003000000000000000511 /* PupilNavView.swift in Sources */,
 				AB0911000000000000000111 /* AlbumModels.swift in Sources */,
 				9A11C0DE000C4F8CA3D60B11 /* QipaiDaifugoTableView.swift in Sources */,

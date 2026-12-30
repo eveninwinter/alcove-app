@@ -363,6 +363,8 @@ struct ChatView: View {
                     if let data = try? Data(contentsOf: url) {
                         let name = url.lastPathComponent
                         store.sendImage(data: data, filename: name, caption: "")
+                    } else {
+                        VideoSendStatus.shared.show("这个文件读不出来", autoHide: true)
                     }
                 }
             }
@@ -8691,11 +8693,7 @@ struct DocumentAttachmentCard: View {   // 1027 #4445 工作室的文件也用�
         let dst = dir.appendingPathComponent(name)
         if !FileManager.default.fileExists(atPath: dst.path) {
             do {
-                let (tmp, resp) = try await AlcoveAPI.session.download(from: url)
-                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { failed = true; return }
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                try? FileManager.default.removeItem(at: dst)
-                try FileManager.default.moveItem(at: tmp, to: dst)
+                try await FileTransfer.fetch(url, name: name, to: dst)
             } catch {
                 failed = true
                 return
@@ -12568,16 +12566,19 @@ private struct VideoSendBanner: ViewModifier {
     @ObservedObject private var status = VideoSendStatus.shared
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if let t = status.text {
-                Text(t)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(Color.black.opacity(0.72)))
-                    .padding(.top, 60)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
+            VStack(spacing: 6) {
+                if let t = status.text {
+                    Text(t)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Capsule().fill(Color.black.opacity(0.72)))
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+                FileTransferRows()       // 1230 #8447 发文件、下文件的进度条
             }
+            .padding(.top, 60)
         }
         .animation(.easeInOut(duration: 0.2), value: status.text)
     }
@@ -12660,7 +12661,7 @@ enum VideoPrep {
             VideoSendStatus.shared.show("压完还有 \(size / 1_048_576)M，太大了，剪短一点再发", autoHide: true)
             return nil
         }
-        VideoSendStatus.shared.show("视频上传中…")
+        VideoSendStatus.shared.show(nil)       // 往上传的那段由进度条说
         return out
     }
 }

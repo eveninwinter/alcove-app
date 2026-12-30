@@ -9138,7 +9138,8 @@ private struct NativeStudioView: View {
 
     @MainActor private func uploadFile(_ url: URL) async {
         let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return }; await upload(data, filename: url.lastPathComponent)
+        guard let data = try? Data(contentsOf: url) else { VideoSendStatus.shared.show("这个文件读不出来", autoHide: true); return }
+        await upload(data, filename: url.lastPathComponent)
     }
     @MainActor private func upload(_ data: Data, filename: String, caption: String = "",
                                    group: String? = nil, index: Int = 1, total: Int = 1) async {
@@ -9151,11 +9152,14 @@ private struct NativeStudioView: View {
             items.append(URLQueryItem(name: "total", value: String(total)))
         }
         components.queryItems = items
-        var request = URLRequest(url: components.url!); request.httpMethod = "POST"; request.httpBody = data
+        var request = URLRequest(url: components.url!); request.httpMethod = "POST"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        guard let (respData, _) = try? await URLSession.shared.data(for: request),
-              let object = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
-              object["ok"] as? Bool == true else { return }
+        // 1230 #8447 带进度条；没传上去那条会留在顶上等她点「再发」，不再一声不吭
+        guard let (respData, _) = try? await FileTransfer.send(request, data: data, name: filename, retry: true) else { return }
+        guard let object = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
+              object["ok"] as? Bool == true else {
+            VideoSendStatus.shared.show("家里没收下这个文件", autoHide: true); return
+        }
         if let message = object["message"] as? [String: Any] {
             messages.append(message)
             // 发出去的图顺手落本地缓存，气泡秒显不用回服务器拉（跟主聊天一致）

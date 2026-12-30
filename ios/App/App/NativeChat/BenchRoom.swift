@@ -144,9 +144,8 @@ final class BenchStore: ObservableObject {
         guard let url = comp?.url else { return (false, "名字不对") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 600
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        guard let res = try? await AlcoveAPI.session.upload(for: req, from: data),
+        guard let res = try? await FileTransfer.send(req, data: data, name: name, retry: true),   // 1230 #8447 带进度条
               let j = try? JSONSerialization.jsonObject(with: res.0) as? [String: Any] else { return (false, "没传上去") }
         if j.bool("ok") { return (true, "") }
         return (false, j.string("error").isEmpty ? "没传上去" : j.string("error"))
@@ -178,11 +177,7 @@ final class BenchStore: ObservableObject {
         let dst = dir.appendingPathComponent(f.name)
         if !FileManager.default.fileExists(atPath: dst.path) {
             do {
-                let (tmp, resp) = try await AlcoveAPI.session.download(from: AlcoveAPI.fullURL("/api/bench/file?id=\(f.id)"))
-                guard (resp as? HTTPURLResponse)?.statusCode == 200 else { say("没下下来"); return }
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                try? FileManager.default.removeItem(at: dst)
-                try FileManager.default.moveItem(at: tmp, to: dst)
+                try await FileTransfer.fetch(AlcoveAPI.fullURL("/api/bench/file?id=\(f.id)"), name: f.name, to: dst)
             } catch {
                 say("没下下来")
                 return
@@ -288,6 +283,7 @@ struct BenchRoomView: View {
                 .padding(.top, max(safeTop, 20))
             toastLayer(ink)
         }
+        .videoSendBanner()
         .environment(\.sanctusInk, ink)
         .animation(.easeInOut(duration: 0.2), value: store.toast)
         .task { WindowFont.requestSongti(); await store.load() }

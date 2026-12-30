@@ -430,6 +430,8 @@ struct RoundtableView: View {
                     defer { url.stopAccessingSecurityScopedResource() }
                     if let data = try? Data(contentsOf: url) {
                         Task { await store.upload(data, filename: url.lastPathComponent) }
+                    } else {
+                        VideoSendStatus.shared.show("这个文件读不出来", autoHide: true)
                     }
                 }
             }

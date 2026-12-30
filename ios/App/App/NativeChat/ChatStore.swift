@@ -1694,8 +1694,10 @@ final class ChatStore: ObservableObject {
     func sendImage(data: Data, filename: String, caption: String) {
         Task {
             do {
-                if let rec = try await AlcoveAPI.upload(data: data, filename: filename, caption: caption) {
+                if let rec = try await AlcoveAPI.upload(data: data, filename: filename, caption: caption, retry: true) {
                     appendNew([rec])
+                } else {
+                    VideoSendStatus.shared.show("家里没收下这个文件", autoHide: true)
                 }
                 if let held = try? await AlcoveAPI.heldCount() { heldCount = held }
             } catch { connectionError = true }

@@ -734,7 +734,7 @@ enum AlcoveAPI {
     /// voice：语音卡片上她看过的转文字和情绪，随上传一起带给服务端（不再算第二遍）。
     /// hold：紧接着还有一句文字要发，服务端先攒着，随那句一起给他。
     static func upload(data: Data, filename: String, caption: String, group: String? = nil,
-                       voice: VoiceAnalysis? = nil, hold: Bool = false) async throws -> ChatMessage? {
+                       voice: VoiceAnalysis? = nil, hold: Bool = false, retry: Bool = false) async throws -> ChatMessage? {
         var comps = URLComponents(url: fullURL("/api/upload"), resolvingAgainstBaseURL: false)!
         var items = [URLQueryItem(name: "filename", value: filename),
                      URLQueryItem(name: "role", value: "user")]
@@ -757,12 +757,7 @@ enum AlcoveAPI {
         var req = URLRequest(url: comps.url!)
         req.httpMethod = "POST"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
-        let (respData, _) = try await HomeDoor.again {
-            var r = req
-            r.url = req.url.map(HomeDoor.route)
-            return try await session.upload(for: r, from: data)
-        }
+        let (respData, _) = try await FileTransfer.send(req, data: data, name: filename, retry: retry)   // 1230 #8447 带进度条
         let obj = try JSONSerialization.jsonObject(with: respData) as? [String: Any]
         return (obj?["record"] as? [String: Any]).flatMap(ChatMessage.init(json:))
     }
@@ -778,12 +773,7 @@ enum AlcoveAPI {
         var req = URLRequest(url: comps.url!)
         req.httpMethod = "POST"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
-        let (responseData, _) = try await HomeDoor.again {
-            var r = req
-            r.url = req.url.map(HomeDoor.route)
-            return try await session.upload(for: r, from: data)
-        }
+        let (responseData, _) = try await FileTransfer.send(req, data: data, name: filename, retry: true)
         let obj = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
         return obj?["record"] as? [String: Any]
     }
